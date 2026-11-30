@@ -1,0 +1,1 @@
+{"at": "2026-11-30 21:51", "model": "qwen3:8b", "prompts": ["strategist-v1", "writer-v5", "editor-v2"], "fixtures": 20, "posts": 42, "first_score": 4.69, "first_clean": 0.88, "final_pass": 0.95, "tokens_per_post": 2345, "secs_per_post": 17, "gate": true}
