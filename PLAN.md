@@ -69,6 +69,11 @@ docker-compose.yml   postgres(pgvector) + api + web
 
 ### Phase 5 — Pilot (weeks 9–12)
 - 2–3 agencies, real clients, 4 weeks. Track approval rate, edit distance, cost per item.
+- Built: `api/metrics.py`, `GET /api/metrics` and the **Metrics** page show, per client: approval rate (approved out of decided), how many were approved untouched, words changed by reviewers (difflib word diff between the agents' last version and the approved one), and tokens and $ per post. `python -m api.metrics [days]` shows every agency for the operator.
+- Needs first: the deploy (Phase 4) or one deployment per agency, since the web app acts as one agency (one `CF_API_KEY` per web deployment).
+- Onboarding per agency: `python -m api.keys "<Agency>"` → set `CF_API_KEY` for its web deployment → it adds clients, confirms brand kits, connects channel webhooks (Zapier/Make).
+- Weekly: `python -m api.metrics 7`, read 5 approved and all rejected posts per agency, note what reviewers changed; turn repeat edits into Writer/Editor prompt changes and check them with `python -m api.evals` before shipping.
+- Proposed targets (to confirm): approval rate ≥ 70%, words changed ≤ 20%, ≥ 30% of posts approved untouched by week 4; cost per post tracked, not targeted, until Claude vs local is decided.
 - Phase-2 modules (client portal, analytics, white-label, Stripe) only on pilot feedback.
 
 ## Thin 4–6 week cut (if time is short)

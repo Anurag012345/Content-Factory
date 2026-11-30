@@ -2,7 +2,7 @@
 
 Multi-agent platform that turns a client brief into an approved 30-day content calendar. Build plan: [PLAN.md](PLAN.md).
 
-**Status: Phase 4 (in progress).** A run goes: Research agent (Tavily + LLM, cited claims) → checkpoint 1 (review claims) → Strategist (fills a 30-day calendar whose dates and counts code lays out) → checkpoint 2 (review the calendar) → Writer and Editor per post (draft, score, rewrite up to twice) → approval queue (edit in place, approve, reject, or ask the agents to rewrite; every version and action is kept) → publisher (each approved post goes to the client's webhook for that channel at 09:00 UTC on its date). Brand samples are embedded locally (`nomic-embed-text`) and the most similar ones guide each draft. Runs live in LangGraph with a Postgres checkpointer, so a paused run survives an API restart. Each agency has an API key that decides which rows it can see; runs and clients have spend caps.
+**Status: Phase 5 (pilot tooling built; Phase 4 deploy, judge calibration and demo video still open).** A run goes: Research agent (Tavily + LLM, cited claims) → checkpoint 1 (review claims) → Strategist (fills a 30-day calendar whose dates and counts code lays out) → checkpoint 2 (review the calendar) → Writer and Editor per post (draft, score, rewrite up to twice) → approval queue (edit in place, approve, reject, or ask the agents to rewrite; every version and action is kept) → publisher (each approved post goes to the client's webhook for that channel at 09:00 UTC on its date). Brand samples are embedded locally (`nomic-embed-text`) and the most similar ones guide each draft. Runs live in LangGraph with a Postgres checkpointer, so a paused run survives an API restart. Each agency has an API key that decides which rows it can see; runs and clients have spend caps.
 
 ## Run locally (Windows, no Docker)
 
@@ -106,8 +106,10 @@ api/agents/production.py write -> review -> rewrite loop for one post
 api/evals/              golden set, writing eval (python -m api.evals), research gate, judge calibration
 api/publisher.py        sends scheduled, due posts to channel webhooks; the only code that decrypts credentials
 api/keys.py             agency API keys (hashed); the key decides the tenant
+api/metrics.py          pilot metrics per client (python -m api.metrics, GET /api/metrics)
 api/db.py               SQLAlchemy models (every table has tenant_id)
 api/devdb.py            start/stop the local dev Postgres
 web/app/                Next.js: runs console and approval queue, clients page (proxies /api to FastAPI)
 web/middleware.ts       adds the agency key to /api calls server-side
+web/app/metrics/        pilot metrics page
 ```

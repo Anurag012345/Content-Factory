@@ -8,6 +8,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <strong>Content Factory</strong>
           <a href="/">Runs</a>
           <a href="/workspaces">Clients</a>
+          <a href="/metrics">Metrics</a>
         </nav>
         {children}
       </body>

@@ -11,7 +11,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy import func, select, update
 
-from . import keys, publisher
+from . import keys, metrics, publisher
 from .agents import brand, editor
 from .db import (Approval, BrandKit, BrandSample, Campaign, ChannelConnection, ContentItem, Run, Session, Step,
                  Workspace, init_db)
@@ -282,6 +282,12 @@ def act_on_item(item_id: str, a: ItemAction, bg: BackgroundTasks):
     if a.action == "rewrite":
         bg.add_task(rewrite_item, production_payload(run_id, slot_id), item_id, a.note)
     return {"id": item_id, "status": item.status, "version": item.version, "scheduled_at": item.scheduled_at}
+
+
+@app.get("/api/metrics")
+def pilot_metrics(days: int = 30):
+    """Approval rate, edit share and cost per post for this agency's clients."""
+    return metrics.report(TENANT.get(), max(1, min(days, 365)))
 
 
 @app.get("/api/runs")

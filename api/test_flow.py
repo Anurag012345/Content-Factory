@@ -310,3 +310,25 @@ def test_spend_caps_and_retry_ceilings(monkeypatch):
         monkeypatch.setattr(graph, "MONTH_USD", 0.01)  # research costs $0.01 per call in the fakes
         r = c.post("/api/runs", json={"workspace_id": ws, "brief": BRIEF})
         assert r.status_code == 429 and "monthly cost cap" in r.json()["detail"]
+
+
+def test_pilot_metrics(monkeypatch):
+    monkeypatch.setattr(publisher.httpx, "post", lambda *a, **k: type("R", (), {"raise_for_status": lambda self: None})())
+    with client(OTHER) as c:  # its own agency, so other tests' rows don't count
+        ws = make_workspace(c)
+        run_id = c.post("/api/runs", json={"workspace_id": ws, "brief": BRIEF}).json()["id"]
+        c.post(f"/api/runs/{run_id}/resume", json={"approved": True})
+        c.post(f"/api/runs/{run_id}/resume", json={"approved": True})
+        blog, li = c.get(f"/api/runs/{run_id}").json()["items"][:2]
+        c.put(f"/api/workspaces/{ws}/connections/blog", json={"url": "https://hooks.test/blog"})
+        # change 1 word in 10 of the title + body, then approve; reject the other post
+        words = f"{blog['title']} {blog['body']}".split()
+        new_body = " ".join(["changed" if k % 10 == 0 else w for k, w in enumerate(words)][len(blog["title"].split()):])
+        c.post(f"/api/items/{blog['id']}", json={"action": "edit", "body": new_body})
+        assert c.post(f"/api/items/{blog['id']}", json={"action": "approve"}).status_code == 200
+        c.post(f"/api/items/{li['id']}", json={"action": "reject"})
+
+        [m] = c.get("/api/metrics").json()
+        assert (m["posts"], m["decided"], m["approved"], m["approval_rate"], m["approved_untouched"]) == (3, 2, 1, 0.5, 0)  # 3 written, 1 still in review
+        assert 0.08 < m["edit_share"] < 0.12  # 1 word in 10 replaced
+        assert m["usd_per_post"] == 0.0033  # one research call at $0.01, shared by 3 posts
