@@ -1,0 +1,79 @@
+# Content Factory — Build Plan
+
+Source design: "Content Factory: Multi-Agent Marketing Platform – Project Scope" (Claude Doc).
+Goal: one client goes from brief → approved, scheduled 30-day calendar (blog, LinkedIn, email) with 2 human checkpoints, < $0.50 per approved item.
+
+## Decisions (cuts vs. the design doc, on purpose)
+
+| Design doc says | Build this first | Add the full version when |
+| --- | --- | --- |
+| LangGraph **or** Claude Agent SDK | **LangGraph** — `interrupt()` gives the 2 checkpoints, Postgres checkpointer gives resume/re-run of one step | never needs to change |
+| Redis + Celery/RQ workers | Run the graph in an async FastAPI background task; LangGraph `Send` for parallel drafting | runs > a few minutes or > 1 concurrent user (pilot) |
+| Clerk / Auth0 | NextAuth (email magic link) + `tenant_id` on every row | white-label / SSO is requested |
+| S3 bucket | Local `uploads/` folder behind one `storage.py` | first deploy |
+| Langfuse + Sentry | `steps` table (tokens, cost, latency, prompt version) shown in Run console | Phase 4 |
+| Designer agent generates images | Text-only image briefs | after the pilot gate |
+| LinkedIn + CMS + email | **Email (Resend) or WordPress only**; copy-to-clipboard export as fallback | LinkedIn API access is approved (apply in week 1) |
+
+Models: `claude-sonnet-5-5` for Writer/Editor/Strategist, `claude-haiku-5-5` for extraction, classification, brand-kit parsing.
+
+## Repo layout
+
+```
+api/            FastAPI app
+  main.py       routes
+  db.py         SQLAlchemy models + pgvector
+  graph.py      LangGraph: orchestrator + all agent nodes
+  agents/       one file per agent prompt + output schema (Pydantic)
+  tools/        search, fetch, publish
+  evals/        golden set + rubric runner
+web/            Next.js + Tailwind
+docker-compose.yml   postgres(pgvector) + api + web
+```
+
+## Phases (each ends at a gate — don't start the next until it passes)
+
+### Phase 0 — Skeleton (week 1)
+- docker-compose with Postgres + pgvector; FastAPI `/health`; Next.js app talking to it.
+- Data model: `Agency, Workspace, BrandKit, BrandSample(embedding), Campaign, Run, Step, ContentItem, Approval`. Every table has `tenant_id`.
+- Hello-world LangGraph: 2 nodes + 1 `interrupt()` + Postgres checkpointer, resumed via an API call.
+- Collect 5 real/realistic briefs + sample posts (seed of the golden set). Apply for LinkedIn API.
+- **Gate:** a run pauses, survives an API restart, and resumes from the UI.
+
+### Phase 1 — Brand kit + Research (weeks 2–3)
+- Workspace onboarding: URL + sample posts → Haiku extracts draft brand kit → user edits/confirms.
+- Embed sample posts into pgvector.
+- Research agent: web search + page fetch → structured JSON (`claims[]` each with `source_url`). Fetched pages are treated as data; this agent has no publish tools.
+- Research view with accept/reject per item → **Checkpoint 1**.
+- **Gate:** 5 seed briefs produce research with ≥ 95% claims cited.
+
+### Phase 2 — Strategist + Writer/Editor loop (weeks 4–5)
+- Strategist → 30-day calendar JSON → Calendar view (month grid, status per item) → **Checkpoint 2**.
+- Writer drafts all items in parallel (`Send`), retrieving similar brand samples.
+- Editor scores on the 5-point rubric (voice, facts, clarity, CTA, policy) + banned-word/uncited-number checks. Score < 4 → rewrite, max 2 rounds, then hand to human.
+- **Gate:** first-draft rubric avg ≥ 4/5 on the seed briefs; cost per item measured.
+
+### Phase 3 — Approval queue + Publisher (week 6)
+- Approval queue: draft beside score, inline edit, approve/reject/rewrite, version history, audit log.
+- Publisher node accepts only `status=approved`; only it reads channel tokens (encrypted, never in prompts).
+- Scheduling via a simple `scheduled_at` poller.
+- Run console: live step list, cost/time per run, re-run one step.
+- **Gate:** full brief → scheduled calendar end-to-end in < 2 h agent time, < 30 min human time.
+
+### Phase 4 — Evals, guardrails, deploy (weeks 7–8)
+- Golden set to 20–30 briefs; `python -m api.evals` runs it and prints score/cost/latency per prompt version. LLM judge calibrated on ~50 human scores.
+- Cross-tenant read test, spend caps per run/workspace, retry ceiling.
+- Add Redis worker + Langfuse/Sentry here if needed; deploy (Fly.io/Render) with a public demo link.
+- **Gate:** eval suite green, live link, 2-min demo video.
+
+### Phase 5 — Pilot (weeks 9–12)
+- 2–3 agencies, real clients, 4 weeks. Track approval rate, edit distance, cost per item.
+- Phase-2 modules (client portal, analytics, white-label, Stripe) only on pilot feedback.
+
+## Thin 4–6 week cut (if time is short)
+Phases 0–3 with: no Designer, email/CMS only, no parallel workers, evals = the 5 seed briefs.
+
+## Open questions
+- Niche for the first 3 months (real estate / SaaS / e-commerce)?
+- Search + keyword provider (cost decides: e.g. Tavily/Brave + a cheap SEO API)?
+- College timeline: is 8 weeks realistic, or take the thin cut?

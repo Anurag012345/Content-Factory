@@ -1,0 +1,32 @@
+# Dev stack for machines with Docker. Without Docker, use `python -m api.devdb start` instead (see README).
+# ponytail: dev-only images with bind mounts; write real Dockerfiles at deploy time (Phase 4).
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+
+  api:
+    image: python:3.11-slim
+    working_dir: /app
+    volumes: [.:/app]
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/postgres
+    command: sh -c "pip install -q -r api/requirements.txt && uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload"
+    ports: ["8000:8000"]
+    depends_on: [db]
+
+  web:
+    image: node:22-slim
+    working_dir: /app
+    volumes: [./web:/app]
+    environment:
+      API_URL: http://api:8000
+    command: sh -c "corepack enable && pnpm install && pnpm dev"
+    ports: ["3000:3000"]
+    depends_on: [api]
+
+volumes:
+  pgdata:

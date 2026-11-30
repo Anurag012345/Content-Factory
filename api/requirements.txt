@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+langgraph
+langgraph-checkpoint-postgres
+psycopg[binary,pool]
+sqlalchemy
+pgvector
+pgserver  # bundled Postgres binaries used by api/devdb.py
+pytest
+httpx

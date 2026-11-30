@@ -1,0 +1,10 @@
+.venv/
+.pgdata/
+__pycache__/
+.pytest_cache/
+web/node_modules/
+web/.next/
+web/next-env.d.ts
+.env
+*.tsbuildinfo
+.pgdata.log
