@@ -42,7 +42,7 @@ docker-compose.yml   postgres(pgvector) + api + web
 
 ### Phase 1 — Brand kit + Research (weeks 2–3)
 - Workspace onboarding: URL + sample posts → Haiku extracts draft brand kit → user edits/confirms.
-- Embed sample posts into pgvector.
+- Store sample posts. (Embedding them moved to Phase 2, where the Writer first reads them; it needs an embedding provider picked, e.g. Voyage.)
 - Research agent: web search + page fetch → structured JSON (`claims[]` each with `source_url`). Fetched pages are treated as data; this agent has no publish tools.
 - Research view with accept/reject per item → **Checkpoint 1**.
 - **Gate:** 5 seed briefs produce research with ≥ 95% claims cited.

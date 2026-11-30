@@ -1,0 +1,32 @@
+[
+  {
+    "name": "Austin real estate agency",
+    "brand_kit": {"audience": "Homeowners in Austin, TX thinking about selling in the next 12 months"},
+    "brief": {"niche": "residential real estate in Austin, Texas", "goals": "generate more seller listing leads",
+              "channels": ["blog", "linkedin", "email"], "competitors": ["Redfin Austin", "Compass Austin"]}
+  },
+  {
+    "name": "B2B SaaS for HR teams",
+    "brand_kit": {"audience": "HR managers and people-ops leads at 50-500 person companies"},
+    "brief": {"niche": "HR onboarding software for mid-size companies", "goals": "increase free-trial sign-ups",
+              "channels": ["blog", "linkedin"], "competitors": ["BambooHR", "Rippling"]}
+  },
+  {
+    "name": "DTC skincare brand",
+    "brand_kit": {"audience": "Women 25-40 interested in simple, fragrance-free skincare"},
+    "brief": {"niche": "fragrance-free skincare for sensitive skin", "goals": "grow the email list and repeat purchases",
+              "channels": ["blog", "email"], "competitors": ["The Ordinary", "CeraVe"]}
+  },
+  {
+    "name": "Local dental clinic",
+    "brand_kit": {"audience": "Families within 10 miles of the clinic, parents booking for kids"},
+    "brief": {"niche": "family dental clinic", "goals": "more new-patient bookings for check-ups",
+              "channels": ["blog", "email"], "competitors": []}
+  },
+  {
+    "name": "Accounting firm for startups",
+    "brand_kit": {"audience": "Founders of seed to Series A startups in the US"},
+    "brief": {"niche": "outsourced accounting and tax for startups", "goals": "book more discovery calls",
+              "channels": ["blog", "linkedin", "email"], "competitors": ["Pilot.com", "Kruze Consulting"]}
+  }
+]

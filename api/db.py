@@ -36,6 +36,7 @@ class Tenanted:
 class Workspace(Tenanted, Base):  # one per client
     __tablename__ = "workspaces"
     name: Mapped[str]
+    url: Mapped[str] = mapped_column(Text, default="")
 
 
 class BrandKit(Tenanted, Base):
@@ -43,7 +44,8 @@ class BrandKit(Tenanted, Base):
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), unique=True)
     voice: Mapped[str] = mapped_column(Text, default="")
     audience: Mapped[str] = mapped_column(Text, default="")
-    rules: Mapped[dict] = mapped_column(JSON, default=dict)  # banned words, do/don't
+    rules: Mapped[dict] = mapped_column(JSON, default=dict)  # topics, banned_words, dos, donts
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # set when a human confirms the draft
 
 
 class BrandSample(Tenanted, Base):
@@ -71,6 +73,7 @@ class Run(Tenanted, Base):  # id doubles as the LangGraph thread_id
     __tablename__ = "runs"
     campaign_id: Mapped[str] = mapped_column(ForeignKey("campaigns.id"), index=True)
     status: Mapped[str] = mapped_column(default="running")  # running | waiting | done | failed
+    error: Mapped[str | None] = mapped_column(Text)
 
 
 class Step(Tenanted, Base):
@@ -103,6 +106,7 @@ class Approval(Tenanted, Base):  # audit log for checkpoints and item approvals
     checkpoint: Mapped[str]  # research | calendar | item
     approved: Mapped[bool]
     note: Mapped[str] = mapped_column(Text, default="")
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)  # e.g. rejected claim ids
 
 
 def init_db() -> str:
@@ -115,10 +119,5 @@ def init_db() -> str:
         if not agency:
             agency = Agency(name="Demo Agency")
             s.add(agency)
-            s.flush()
-            ws = Workspace(tenant_id=agency.id, name="Demo Client")
-            s.add(ws)
-            s.flush()
-            s.add(BrandKit(tenant_id=agency.id, workspace_id=ws.id, voice="Friendly, plain-spoken"))
             s.commit()
         return agency.id

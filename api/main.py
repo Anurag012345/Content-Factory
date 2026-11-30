@@ -1,11 +1,13 @@
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from langgraph.types import Command
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy import select
 
-from .db import Approval, Campaign, Run, Session, Step, Workspace, init_db
+from .agents import brand
+from .db import Approval, BrandKit, BrandSample, Campaign, Run, Session, Step, Workspace, init_db
 from .graph import build_graph, open_pool
 
 S = {}  # app singletons: tenant, graph, pool
@@ -23,44 +25,123 @@ async def lifespan(app):
 app = FastAPI(title="Content Factory API", lifespan=lifespan)
 
 
+# ---------- schemas ----------
+
+class NewWorkspace(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    url: HttpUrl | None = None
+    samples: list[str] = Field(default=[], max_length=20)
+
+
+class BrandKitIn(BaseModel):
+    voice: str
+    audience: str
+    topics: list[str] = []
+    banned_words: list[str] = []
+    dos: list[str] = []
+    donts: list[str] = []
+
+
+class Brief(BaseModel):
+    niche: str = Field(min_length=1)
+    goals: str = Field(min_length=1)
+    channels: list[str] = Field(default=["blog", "linkedin", "email"], min_length=1)
+    competitors: list[str] = Field(default=[], max_length=5)
+
+
 class NewRun(BaseModel):
-    brief: str
+    workspace_id: str
+    brief: Brief
 
 
 class Decision(BaseModel):
     approved: bool
     note: str = ""
+    rejected_ids: list[int] = []
 
+
+# ---------- helpers ----------
 
 def cfg(run_id):
     return {"configurable": {"thread_id": run_id}}
 
 
+def owned(s, model, id_):
+    """Fetch a row of this tenant or 404 (the one tenant check every route goes through)."""
+    row = s.get(model, id_)
+    if not row or row.tenant_id != S["tenant"]:
+        raise HTTPException(404, f"{model.__name__.lower()} not found")
+    return row
+
+
+def kit_dict(k: BrandKit) -> dict:
+    return {"voice": k.voice, "audience": k.audience, **k.rules,
+            "confirmed_at": k.confirmed_at and k.confirmed_at.isoformat()}
+
+
 def advance(run_id: str, payload):
     """Run the graph until it pauses or ends, then record the status."""
     # ponytail: in-process background task; a crash mid-step leaves status=running. Move to a worker queue in Phase 4.
+    status, error = "failed", None
     try:
         S["graph"].invoke(payload, cfg(run_id))
         status = "waiting" if S["graph"].get_state(cfg(run_id)).next else "done"
-    except Exception:
-        status = "failed"
+    except Exception as e:
+        error = f"{type(e).__name__}: {e}"[:2000]
         raise
     finally:
         with Session() as s:
-            s.get(Run, run_id).status = status
+            run = s.get(Run, run_id)
+            run.status, run.error = status, error
             s.commit()
 
 
-def get_run(s, run_id) -> Run:
-    run = s.get(Run, run_id)
-    if not run or run.tenant_id != S["tenant"]:
-        raise HTTPException(404, "run not found")
-    return run
-
+# ---------- routes ----------
 
 @app.get("/api/health")
 def health():
     return {"ok": True}
+
+
+@app.get("/api/workspaces")
+def list_workspaces():
+    with Session() as s:
+        rows = s.execute(select(Workspace, BrandKit).join(BrandKit, BrandKit.workspace_id == Workspace.id)
+                         .where(Workspace.tenant_id == S["tenant"]).order_by(Workspace.created_at.desc()))
+        return [{"id": w.id, "name": w.name, "url": w.url, "brand_kit": kit_dict(k)} for w, k in rows]
+
+
+@app.post("/api/workspaces")
+def create_workspace(body: NewWorkspace):
+    """Create a client workspace and extract a draft brand kit (unconfirmed) from its site and samples."""
+    url = str(body.url) if body.url else ""
+    try:
+        draft, _ = brand.extract(url, body.samples)
+    except Exception as e:
+        raise HTTPException(502, f"brand kit extraction failed: {type(e).__name__}: {e}")
+    with Session() as s:
+        ws = Workspace(tenant_id=S["tenant"], name=body.name, url=url)
+        s.add(ws)
+        s.flush()
+        kit = BrandKit(tenant_id=S["tenant"], workspace_id=ws.id, voice=draft.voice, audience=draft.audience,
+                       rules=draft.model_dump(exclude={"voice", "audience"}))
+        s.add(kit)
+        s.add_all(BrandSample(tenant_id=S["tenant"], workspace_id=ws.id, body=t) for t in body.samples)
+        s.commit()
+        return {"id": ws.id, "name": ws.name, "url": url, "brand_kit": kit_dict(kit)}
+
+
+@app.put("/api/workspaces/{ws_id}/brand-kit")
+def confirm_brand_kit(ws_id: str, body: BrandKitIn):
+    """Save the human-edited brand kit and mark it confirmed."""
+    with Session() as s:
+        owned(s, Workspace, ws_id)
+        kit = s.scalar(select(BrandKit).where(BrandKit.workspace_id == ws_id))
+        kit.voice, kit.audience = body.voice, body.audience
+        kit.rules = body.model_dump(exclude={"voice", "audience"})
+        kit.confirmed_at = datetime.now(timezone.utc)
+        s.commit()
+        return kit_dict(kit)
 
 
 @app.get("/api/runs")
@@ -73,37 +154,43 @@ def list_runs():
 @app.post("/api/runs")
 def start_run(body: NewRun, bg: BackgroundTasks):
     with Session() as s:
-        ws = s.scalar(select(Workspace).where(Workspace.tenant_id == S["tenant"]))
-        camp = Campaign(tenant_id=S["tenant"], workspace_id=ws.id, brief={"text": body.brief})
+        owned(s, Workspace, body.workspace_id)
+        kit = s.scalar(select(BrandKit).where(BrandKit.workspace_id == body.workspace_id))
+        if not kit.confirmed_at:
+            raise HTTPException(409, "confirm the brand kit before starting a run")
+        camp = Campaign(tenant_id=S["tenant"], workspace_id=body.workspace_id, brief=body.brief.model_dump())
         s.add(camp)
         s.flush()
         run = Run(tenant_id=S["tenant"], campaign_id=camp.id)
         s.add(run)
         s.commit()
-    bg.add_task(advance, run.id, {"run_id": run.id, "tenant_id": S["tenant"], "brief": body.brief})
+    bg.add_task(advance, run.id, {"run_id": run.id, "tenant_id": S["tenant"],
+                                  "brief": body.brief.model_dump(), "brand_kit": kit_dict(kit)})
     return {"id": run.id, "status": run.status}
 
 
 @app.get("/api/runs/{run_id}")
 def read_run(run_id: str):
     with Session() as s:
-        run = get_run(s, run_id)
+        run = owned(s, Run, run_id)
         steps = s.scalars(select(Step).where(Step.run_id == run_id).order_by(Step.created_at))
-        steps = [{"agent": st.agent, "output": st.output, "latency_ms": st.latency_ms, "at": st.created_at} for st in steps]
+        steps = [{"agent": st.agent, "latency_ms": st.latency_ms, "tokens": st.tokens, "cost_usd": st.cost_usd,
+                  "prompt_version": st.prompt_version, "at": st.created_at} for st in steps]
     snap = S["graph"].get_state(cfg(run_id))
     pending = [i.value for t in snap.tasks for i in t.interrupts]
-    return {"id": run.id, "status": run.status, "next": list(snap.next), "pending": pending,
-            "state": snap.values, "steps": steps}
+    return {"id": run.id, "status": run.status, "error": run.error, "pending": pending,
+            "state": snap.values, "steps": steps, "cost_usd": sum(st["cost_usd"] for st in steps)}
 
 
 @app.post("/api/runs/{run_id}/resume")
 def resume_run(run_id: str, d: Decision, bg: BackgroundTasks):
     with Session() as s:
-        run = get_run(s, run_id)
+        run = owned(s, Run, run_id)
         if run.status != "waiting":
             raise HTTPException(409, f"run is {run.status}, not waiting")
         checkpoint = S["graph"].get_state(cfg(run_id)).tasks[0].interrupts[0].value["checkpoint"]
-        s.add(Approval(tenant_id=run.tenant_id, run_id=run_id, checkpoint=checkpoint, approved=d.approved, note=d.note))
+        s.add(Approval(tenant_id=run.tenant_id, run_id=run_id, checkpoint=checkpoint, approved=d.approved,
+                       note=d.note, detail={"rejected_ids": d.rejected_ids}))
         run.status = "running"
         s.commit()
     bg.add_task(advance, run_id, Command(resume=d.model_dump()))
