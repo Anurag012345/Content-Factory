@@ -57,7 +57,8 @@ def _parse_ollama(schema, system, prompt, model):
     d = r.json()
     # Ollama silently drops the start of a prompt that does not fit; fail loudly instead
     if d.get("done_reason") == "length" and d.get("eval_count", 0) >= MAX_OUTPUT:
-        raise RuntimeError(f"model output hit the {MAX_OUTPUT}-token cap (likely a repetition loop)")
+        raise RuntimeError(f"model output hit the {MAX_OUTPUT}-token cap (likely a repetition loop); "
+                           f"it ended: {d['message']['content'][-300:]!r}")
     if d.get("prompt_eval_count", 0) + d.get("eval_count", 0) >= NUM_CTX or d.get("done_reason") == "length":
         raise RuntimeError(f"prompt plus output exceed the {NUM_CTX}-token context; raise OLLAMA_NUM_CTX or shorten the input")
     usage = Usage(tokens=d.get("prompt_eval_count", 0) + d.get("eval_count", 0))

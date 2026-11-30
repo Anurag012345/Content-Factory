@@ -40,6 +40,43 @@ function KitEditor({ ws, onSaved }: { ws: Workspace; onSaved: () => void }) {
   );
 }
 
+const CHANNELS = ["blog", "linkedin", "email"];
+
+// Where approved posts go: a webhook per channel (Zapier, Make, a CMS endpoint). Stored encrypted, never shown again.
+function Connections({ ws }: { ws: Workspace }) {
+  const [list, setList] = useState<{ channel: string; created_at: string }[]>([]);
+  const [f, setF] = useState({ channel: "blog", url: "", token: "" });
+  const [error, setError] = useState("");
+  const load = () => api(`/workspaces/${ws.id}/connections`).then(setList, (e) => setError(String(e)));
+  useEffect(() => { load(); }, [ws.id]);
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    api(`/workspaces/${ws.id}/connections/${f.channel}`, { url: f.url, token: f.token }, "PUT")
+      .then(() => { setF({ ...f, url: "", token: "" }); setError(""); load(); }, (err) => setError(String(err)));
+  };
+  return (
+    <form onSubmit={save} style={{ marginTop: 12 }}>
+      <h3>Publishing channels</h3>
+      <p>Connected: {list.length ? list.map((c) => c.channel).join(", ") : "none yet"}. Saving a channel again replaces it.</p>
+      <p style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "end" }}>
+        <label>Channel<br />
+          <select value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}>
+            {CHANNELS.map((c) => <option key={c}>{c}</option>)}
+          </select>
+        </label>
+        <label style={{ flex: "2 1 240px" }}>Webhook URL<br />
+          <input type="url" required value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} style={field} />
+        </label>
+        <label style={{ flex: "1 1 160px" }}>Token (optional, sent as Bearer)<br />
+          <input type="password" autoComplete="off" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} style={field} />
+        </label>
+        <button>Save channel</button>
+      </p>
+      {error && <p role="alert" style={{ color: "crimson" }}>{error}</p>}
+    </form>
+  );
+}
+
 export default function Workspaces() {
   const [list, setList] = useState<Workspace[]>([]);
   const [form, setForm] = useState({ name: "", url: "", samples: "" });
@@ -95,7 +132,12 @@ export default function Workspaces() {
               {ws.name}
             </button>{" "}
             {ws.brand_kit.confirmed_at ? "brand kit confirmed" : <strong>brand kit needs review</strong>}
-            {open === ws.id && <KitEditor key={ws.brand_kit.confirmed_at ?? "draft"} ws={ws} onSaved={load} />}
+            {open === ws.id && (
+              <>
+                <KitEditor key={ws.brand_kit.confirmed_at ?? "draft"} ws={ws} onSaved={load} />
+                <Connections ws={ws} />
+              </>
+            )}
           </li>
         ))}
       </ul>

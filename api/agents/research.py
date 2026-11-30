@@ -1,4 +1,4 @@
-"""Research agent: Tavily search -> numbered sources -> Claude writes claims that each cite a source."""
+"""Research agent: Tavily search -> numbered sources -> the model writes claims that each cite a source."""
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -11,12 +11,12 @@ PROMPT_VERSION = "research-v1"
 
 class Claim(BaseModel):
     kind: Literal["competitor_theme", "trend", "keyword"]
-    text: str
+    text: str = Field(max_length=300)
     source_id: int  # number of the <source> it rests on; 0 = no source supports it
 
 
 class ResearchOut(BaseModel):
-    summary: str
+    summary: str = Field(max_length=800)
     claims: list[Claim] = Field(max_length=20)  # bounded: an open list let the 8B model loop until the context filled
 
 

@@ -14,7 +14,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from sqlalchemy import select
 
-from .agents import production
+from .agents import editor, production, writer
 from .agents import research as research_agent
 from .agents import strategist as strategist_agent
 from .db import DB_URL, BrandSample, ContentItem, Session, Step
@@ -130,6 +130,39 @@ def produce_item(p: dict):
         s.commit()
     return {"produced": [{"slot_id": item["slot_id"], "item_id": iid, "score": out["review"]["score"],
                           "passed": out["review"]["passed"], "rounds": out["rounds"]}]}
+
+
+def rewrite_item(p: dict, iid: str, note: str):
+    """One Writer + Editor round a human asked for (the queue's "rewrite"). The old text goes to history."""
+    error = None
+    try:
+        with Session() as s:
+            row = s.get(ContentItem, iid)
+            prev = writer.Draft(title=row.title, body=row.body)
+            feedback = ([note] if note else []) + row.editor.get("notes", [])
+        t = time.perf_counter()
+        draft, u = writer.write(p["item"], p["kit"], p["facts"], p["samples"], p["goals"], previous=prev, feedback=feedback)
+        log_step(p, "writer", {"slot_id": p["item"]["slot_id"], "rewrite": True, "title": draft.title}, u,
+                 int((time.perf_counter() - t) * 1000), writer.PROMPT_VERSION, input={"note": note})
+        t = time.perf_counter()
+        rev, u = editor.review(draft, p["item"], p["kit"], p["facts"], p["goals"], p["samples"])
+        log_step(p, "editor", {"slot_id": p["item"]["slot_id"], "rewrite": True, **rev}, u,
+                 int((time.perf_counter() - t) * 1000), editor.PROMPT_VERSION)
+        with Session() as s:
+            row = s.get(ContentItem, iid)
+            row.keep_version("agents")
+            row.title, row.body, row.score = draft.title, draft.body, rev["score"]
+            row.editor = {**rev, "first": row.editor.get("first"), "rounds": row.editor.get("rounds", 0) + 1}
+            s.commit()
+    except Exception as e:
+        error = f"rewrite failed, text unchanged: {type(e).__name__}: {e}"[:500]
+        raise
+    finally:  # back to the queue either way, with the reason if the model call failed
+        with Session() as s:
+            row = s.get(ContentItem, iid)
+            row.status = "in_review"
+            row.editor = {**row.editor, "rewrite_error": error}
+            s.commit()
 
 
 def fan_out(state: RunState):

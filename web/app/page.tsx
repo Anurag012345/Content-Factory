@@ -1,5 +1,5 @@
 "use client";
-// Run console: start a run for a client, review research claim by claim (checkpoint 1), watch it finish.
+// Run console: start a run, review research (checkpoint 1) and the calendar (checkpoint 2), then approve each post.
 import { useEffect, useState } from "react";
 import { api, lines, type Workspace } from "./api";
 
@@ -9,11 +9,15 @@ type Slot = { slot_id: number; date: string; channel: string; title: string; top
 type Review = { score: number; scores: Record<string, number>; flags: string[]; notes: string[]; passed: boolean;
   rounds: number; first: { score: number; flags: string[] } };
 type Item = { id: string; slot_id: number; date: string; channel: string; title: string; status: string; body: string;
-  score: number | null; version: number; editor: Partial<Review>; plan: { keyword?: string; angle?: string } };
+  score: number | null; version: number; editor: Partial<Review> & { edited?: boolean; rewrite_error?: string | null }; plan: { keyword?: string; angle?: string };
+  history: { version: number; title: string; body: string; by: string; at: string }[];
+  audit: { action: string; note: string; version: number; at: string }[];
+  scheduled_at: string | null; publish_error: string | null };
 type RunSummary = { id: string; status: string; created_at: string };
 type RunDetail = RunSummary & {
   error: string | null;
   cost_usd: number;
+  latency_ms: number;
   tokens: number;
   items: Item[];
   pending: { checkpoint: string; research?: Research; calendar?: Slot[] }[];
@@ -101,31 +105,96 @@ function CalendarReview({ run, onDone }: { run: RunDetail; onDone: () => void })
   );
 }
 
+const when = (iso: string) => new Date(iso).toLocaleString();
+
 function itemStatus(i: Item) {
-  if (i.status === "draft") return "writing…";
-  return i.editor.passed ? `passed ${i.score}/5` : `needs attention (${i.score}/5)`;
+  switch (i.status) {
+    case "draft": return "writing…";
+    case "scheduled": return `scheduled ${when(i.scheduled_at!)}`;
+    case "publishing": return "publishing…";
+    case "published": return "published";
+    case "failed": return "publish failed";
+    case "rejected": return "rejected";
+  }
+  if (i.editor.edited) return i.editor.flags?.length ? "edited, checks failing" : "edited, ready to approve";
+  return i.editor.passed ? `passed ${i.score}/5, ready to approve` : `needs attention (${i.score}/5)`;
 }
 
-function Drafts({ items }: { items: Item[] }) {
+// One post in the approval queue: the draft is editable in place, beside its scores and the editor's notes.
+function QueueItem({ i, onDone }: { i: Item; onDone: () => void }) {
+  const [title, setTitle] = useState(i.title);
+  const [body, setBody] = useState(i.body);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const changed = title !== i.title || body !== i.body;
+  const act = (action: string) =>
+    api(`/items/${i.id}`, { action, note, ...(action === "edit" && { title, body }) })
+      .then(() => { setError(""); setNote(""); onDone(); }, (e) => setError(String(e)));
+  const busy = ["draft", "publishing", "published"].includes(i.status);
+
+  return (
+    <details style={{ borderBottom: "1px solid #ddd", padding: "6px 0" }}>
+      <summary>
+        {i.date} · {i.channel} · <strong>{i.title}</strong> · {itemStatus(i)} · v{i.version}
+      </summary>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 8 }}>
+        <div style={{ flex: "2 1 360px" }}>
+          <label htmlFor={`t-${i.id}`}>Title</label>
+          <input id={`t-${i.id}`} value={title} disabled={busy} onChange={(e) => setTitle(e.target.value)} style={field} />
+          <label htmlFor={`b-${i.id}`}>Body</label>
+          <textarea id={`b-${i.id}`} rows={14} value={body} disabled={busy} onChange={(e) => setBody(e.target.value)} style={field} />
+        </div>
+        <div style={{ flex: "1 1 240px" }}>
+          {i.editor.scores && (
+            <p><small>Score {i.score}/5: {Object.entries(i.editor.scores).map(([k, v]) => `${k.replace("_", " ")} ${v}`).join(", ")}</small></p>
+          )}
+          {i.editor.first && <p><small>First draft {i.editor.first.score}/5, {i.editor.rounds ?? 1} agent round(s)</small></p>}
+          {!!i.editor.flags?.length && (
+            <ul style={{ color: "crimson" }}>{i.editor.flags.map((n, k) => <li key={k}><small>{n}</small></li>)}</ul>
+          )}
+          {!!i.editor.notes?.length && <ul>{i.editor.notes.filter((n) => !i.editor.flags?.includes(n)).map((n, k) => <li key={k}><small>{n}</small></li>)}</ul>}
+          {i.publish_error && <p role="alert" style={{ color: "crimson" }}><small>Publish failed: {i.publish_error}</small></p>}
+          {i.editor.rewrite_error && <p role="alert" style={{ color: "crimson" }}><small>{i.editor.rewrite_error}</small></p>}
+        </div>
+      </div>
+      {!busy && (
+        <>
+          <label htmlFor={`n-${i.id}`}>Note (reason, or instructions for a rewrite)</label>
+          <input id={`n-${i.id}`} value={note} onChange={(e) => setNote(e.target.value)} style={field} />
+          <p style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {changed && <button onClick={() => act("edit")}>Save edit</button>}
+            {!changed && ["in_review", "failed"].includes(i.status) && <button onClick={() => act("approve")}>Approve and schedule</button>}
+            {["in_review", "scheduled", "failed"].includes(i.status) && <button onClick={() => act("reject")}>Reject</button>}
+            {!changed && ["in_review", "rejected", "failed"].includes(i.status) && <button onClick={() => act("rewrite")}>Ask agents to rewrite</button>}
+          </p>
+        </>
+      )}
+      {error && <p role="alert" style={{ color: "crimson" }}>{error}</p>}
+      {(i.history.length > 0 || i.audit.length > 0) && (
+        <details>
+          <summary><small>History: {i.history.length} earlier version(s), {i.audit.length} action(s)</small></summary>
+          <ul>
+            {i.audit.map((a, k) => <li key={k}><small>{when(a.at)}: {a.action} (v{a.version}){a.note && `: ${a.note}`}</small></li>)}
+          </ul>
+          {i.history.map((h) => (
+            <details key={h.version}>
+              <summary><small>v{h.version} by {h.by}, replaced {when(h.at)}</small></summary>
+              <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", background: "#f6f6f6", padding: 8 }}>{h.title}{"\n\n"}{h.body}</pre>
+            </details>
+          ))}
+        </details>
+      )}
+    </details>
+  );
+}
+
+function Queue({ items, onDone }: { items: Item[]; onDone: () => void }) {
+  const count = (s: string) => items.filter((i) => i.status === s).length;
   return (
     <>
-      <h3>Drafts ({items.filter((i) => i.status !== "draft").length} of {items.length} done)</h3>
-      {items.map((i) => (
-        <details key={i.id} style={{ borderBottom: "1px solid #ddd", padding: "6px 0" }}>
-          <summary>
-            {i.date} · {i.channel} · <strong>{i.title}</strong> · {itemStatus(i)}
-            {i.version > 1 && ` · ${i.version} rounds`}
-          </summary>
-          {i.editor.first && (
-            <p><small>First draft: {i.editor.first.score}/5{i.editor.first.flags.length ? `, failed checks: ${i.editor.first.flags.join("; ")}` : ""}</small></p>
-          )}
-          {i.editor.scores && (
-            <p><small>Latest scores: {Object.entries(i.editor.scores).map(([k, v]) => `${k.replace("_", " ")} ${v}`).join(", ")}</small></p>
-          )}
-          {!!i.editor.notes?.length && <ul>{i.editor.notes.map((n, k) => <li key={k}><small>{n}</small></li>)}</ul>}
-          <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", background: "#f6f6f6", padding: 8 }}>{i.body || "(not written yet)"}</pre>
-        </details>
-      ))}
+      <h3>Approval queue: {count("in_review")} to review, {count("scheduled")} scheduled, {count("published")} published
+        {count("draft") > 0 && `, ${count("draft")} being written`}</h3>
+      {items.map((i) => <QueueItem key={`${i.id}-${i.version}-${i.status}`} i={i} onDone={onDone} />)}
     </>
   );
 }
@@ -230,8 +299,8 @@ export default function Home() {
           {run.error && <p role="alert" style={{ color: "crimson" }}>Run failed: {run.error}</p>}
           {run.pending[0]?.checkpoint === "research" && <ResearchReview key={run.steps.length} run={run} onDone={() => open(run.id)} />}
           {run.pending[0]?.checkpoint === "calendar" && <CalendarReview key={run.steps.length} run={run} onDone={() => open(run.id)} />}
-          {run.items.length > 0 && <Drafts items={run.items} />}
-          <h3>Steps ({run.tokens} tokens, ${run.cost_usd.toFixed(3)})</h3>
+          {run.items.length > 0 && <Queue items={run.items} onDone={() => open(run.id)} />}
+          <h3>Steps ({run.steps.length}, {(run.latency_ms / 60000).toFixed(1)} min agent time, {run.tokens} tokens, ${run.cost_usd.toFixed(3)})</h3>
           <ol>
             {run.steps.map((s, i) => (
               <li key={i}>{s.agent} · {s.prompt_version} · {(s.latency_ms / 1000).toFixed(1)} s · {s.tokens} tokens · ${s.cost_usd.toFixed(4)}</li>

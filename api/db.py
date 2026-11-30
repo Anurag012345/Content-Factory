@@ -1,5 +1,5 @@
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from uuid import uuid4
 
 from pgvector.sqlalchemy import Vector
@@ -58,8 +58,8 @@ class BrandSample(Tenanted, Base):
 class ChannelConnection(Tenanted, Base):
     __tablename__ = "channel_connections"
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
-    channel: Mapped[str]  # email | wordpress | linkedin
-    token_encrypted: Mapped[str | None] = mapped_column(Text)
+    channel: Mapped[str]  # blog | linkedin | email, same names as content items
+    token_encrypted: Mapped[str | None] = mapped_column(Text)  # Fernet({"url", "token"}); webhook URLs are secrets too
 
 
 class Campaign(Tenanted, Base):
@@ -95,12 +95,21 @@ class ContentItem(Tenanted, Base):
     channel: Mapped[str]
     title: Mapped[str] = mapped_column(Text, default="")
     plan: Mapped[dict] = mapped_column(JSON, default=dict)  # topic, angle, keyword, claim_ids from the Strategist
-    status: Mapped[str] = mapped_column(default="draft")  # draft | in_review | approved | scheduled | published
+    # draft (agents writing) | in_review | rejected | scheduled | publishing | published | failed
+    status: Mapped[str] = mapped_column(default="draft")
     body: Mapped[str] = mapped_column(Text, default="")
     score: Mapped[float | None]
     version: Mapped[int] = mapped_column(Integer, default=1)
     editor: Mapped[dict] = mapped_column(JSON, default=dict)  # latest review, first-draft review, flags, passed
     scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    history: Mapped[list] = mapped_column(JSON, default=list)  # earlier versions: {version, title, body, by, at}
+    publish_error: Mapped[str | None] = mapped_column(Text)
+
+    def keep_version(self, by: str):
+        """Push the current text to history before it changes (reassigned: SQLAlchemy misses in-place JSON edits)."""
+        self.history = [*(self.history or []), {"version": self.version, "title": self.title, "body": self.body,
+                                                "by": by, "at": datetime.now(timezone.utc).isoformat()}]
+        self.version += 1
 
 
 class Approval(Tenanted, Base):  # audit log for checkpoints and item approvals
@@ -118,6 +127,9 @@ def init_db() -> str:
     with engine.begin() as c:
         c.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(engine)
+    with engine.begin() as c:  # create_all never alters existing tables; columns added after Phase 2
+        c.execute(text("ALTER TABLE content_items ADD COLUMN IF NOT EXISTS history JSON DEFAULT '[]'"))
+        c.execute(text("ALTER TABLE content_items ADD COLUMN IF NOT EXISTS publish_error TEXT"))
     with Session() as s:
         agency = s.scalar(select(Agency).where(Agency.name == "Demo Agency"))
         if not agency:

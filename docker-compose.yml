@@ -18,6 +18,7 @@ services:
       LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       TAVILY_API_KEY: ${TAVILY_API_KEY}
+      TOKEN_KEY: ${TOKEN_KEY:?set TOKEN_KEY, see README}  # a key file inside the container would die with it
     command: sh -c "pip install -q -r api/requirements.txt && uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload"
     ports: ["8000:8000"]
     depends_on: [db]

@@ -1,21 +1,34 @@
 import os
+import threading
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from langgraph.types import Command
 from pydantic import BaseModel, Field, HttpUrl
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from .agents import brand
-from .db import Approval, BrandKit, BrandSample, Campaign, ContentItem, Run, Session, Step, Workspace, init_db
-from .graph import build_graph, open_pool
+from . import publisher
+from .agents import brand, editor
+from .db import (Approval, BrandKit, BrandSample, Campaign, ChannelConnection, ContentItem, Run, Session, Step,
+                 Workspace, init_db)
+from .graph import build_graph, open_pool, rewrite_item
 from .llm import embed
 
 S = {}  # app singletons: tenant, graph, pool
 # Items drafted at once. One local GPU serialises requests anyway; more just queues inside Ollama.
 CONCURRENCY = int(os.getenv("PRODUCE_CONCURRENCY", "1"))
+POLL_SECONDS = int(os.getenv("PUBLISH_POLL_SECONDS", "30"))  # 0 = no poller (tests call publish_due directly)
+PUBLISH_AT = time(9, 0, tzinfo=timezone.utc)  # ponytail: one posting time for every client; per-workspace timezone later
+
+
+def poll(stop: threading.Event):
+    while not stop.wait(POLL_SECONDS):
+        try:
+            publisher.publish_due()
+        except Exception as e:  # keep polling; each item records its own publish error
+            print(f"publisher tick failed: {type(e).__name__}: {e}")
 
 
 @asynccontextmanager
@@ -23,7 +36,16 @@ async def lifespan(app):
     S["tenant"] = init_db()  # ponytail: single demo tenant until auth lands (Phase 4)
     S["pool"] = open_pool()
     S["graph"] = build_graph(S["pool"])
+    # ponytail: assumes one API process; anything still "publishing" at boot was cut off mid-send
+    with Session() as s:
+        s.execute(update(ContentItem).where(ContentItem.status == "publishing").values(
+            status="failed", publish_error="interrupted by an API restart; check the channel before re-approving"))
+        s.commit()
+    stop = threading.Event()
+    if POLL_SECONDS:
+        threading.Thread(target=poll, args=(stop,), daemon=True).start()
     yield
+    stop.set()
     S["pool"].close()
 
 
@@ -61,6 +83,18 @@ class NewRun(BaseModel):
     brief: Brief
 
 
+class ItemAction(BaseModel):
+    action: Literal["edit", "approve", "reject", "rewrite"]
+    title: str | None = Field(default=None, max_length=300)
+    body: str | None = Field(default=None, max_length=50_000)
+    note: str = Field(default="", max_length=2000)  # reason, or instructions for a rewrite
+
+
+class Connection(BaseModel):
+    url: HttpUrl  # webhook that receives {channel, title, body, date, item_id, version}
+    token: str = Field(default="", max_length=4000)  # sent as a Bearer header
+
+
 class Decision(BaseModel):
     approved: bool
     note: str = ""
@@ -73,9 +107,10 @@ def cfg(run_id):
     return {"configurable": {"thread_id": run_id}}
 
 
-def owned(s, model, id_):
-    """Fetch a row of this tenant or 404 (the one tenant check every route goes through)."""
-    row = s.get(model, id_)
+def owned(s, model, id_, lock=False):
+    """Fetch a row of this tenant or 404 (the one tenant check every route goes through).
+    lock=True holds the row (SELECT ... FOR UPDATE) until commit, so the publisher cannot claim it mid-change."""
+    row = s.get(model, id_, with_for_update=lock)
     if not row or row.tenant_id != S["tenant"]:
         raise HTTPException(404, f"{model.__name__.lower()} not found")
     return row
@@ -153,6 +188,80 @@ def confirm_brand_kit(ws_id: str, body: BrandKitIn):
         return kit_dict(kit)
 
 
+@app.get("/api/workspaces/{ws_id}/connections")
+def list_connections(ws_id: str):
+    with Session() as s:
+        owned(s, Workspace, ws_id)
+        rows = s.scalars(select(ChannelConnection).where(ChannelConnection.workspace_id == ws_id))
+        return [{"channel": c.channel, "created_at": c.created_at} for c in rows]  # never the URL or token
+
+
+@app.put("/api/workspaces/{ws_id}/connections/{channel}")
+def save_connection(ws_id: str, channel: Literal["blog", "linkedin", "email"], body: Connection):
+    with Session() as s:
+        owned(s, Workspace, ws_id)
+        conn = s.scalar(select(ChannelConnection).where(ChannelConnection.workspace_id == ws_id,
+                                                        ChannelConnection.channel == channel))
+        if not conn:
+            conn = ChannelConnection(tenant_id=S["tenant"], workspace_id=ws_id, channel=channel)
+            s.add(conn)
+        conn.token_encrypted = publisher.seal(str(body.url), body.token)
+        s.commit()
+        return {"channel": channel, "created_at": conn.created_at}
+
+
+def production_payload(run_id: str, slot_id: int) -> dict:
+    """What the Writer and Editor saw for this item (facts, samples, kit), from the run's graph state."""
+    return next(p for p in S["graph"].get_state(cfg(run_id)).values["production"] if p["item"]["slot_id"] == slot_id)
+
+
+# action -> statuses it is allowed from. draft = agents still writing; publishing and published are final.
+ALLOWED = {"edit": {"in_review", "rejected", "scheduled", "failed"}, "approve": {"in_review", "failed"},
+           "reject": {"in_review", "scheduled", "failed"}, "rewrite": {"in_review", "rejected", "failed"}}
+
+
+@app.post("/api/items/{item_id}")
+def act_on_item(item_id: str, a: ItemAction, bg: BackgroundTasks):
+    """The approval queue: edit, approve (schedules it), reject, or ask the agents to rewrite."""
+    with Session() as s:
+        item = owned(s, ContentItem, item_id, lock=True)
+        if item.status not in ALLOWED[a.action]:
+            raise HTTPException(409, f"cannot {a.action} an item that is {item.status}")
+        if a.action == "edit":
+            if a.body is None and a.title is None:
+                raise HTTPException(422, "edit needs a title or body")
+            p = production_payload(item.run_id, item.slot_id)
+            item.keep_version("human")
+            if a.title is not None:
+                item.title = a.title
+            if a.body is not None:
+                item.body = a.body
+            flags = editor.checks(editor.Draft(title=item.title, body=item.body), item.channel,
+                                  p["kit"], p["facts"], p["samples"])
+            item.editor = {**item.editor, "flags": flags, "edited": True}
+            item.status, item.scheduled_at = "in_review", None  # an edit voids any approval: re-approve what goes out
+        elif a.action == "approve":
+            ws_id = s.scalar(select(Campaign.workspace_id).join(Run, Run.campaign_id == Campaign.id)
+                             .where(Run.id == item.run_id))
+            if not s.scalar(select(ChannelConnection.id).where(ChannelConnection.workspace_id == ws_id,
+                                                               ChannelConnection.channel == item.channel)):
+                raise HTTPException(409, f"connect a {item.channel} channel for this client first")
+            item.scheduled_at = max(datetime.combine(item.publish_on, PUBLISH_AT), datetime.now(timezone.utc))
+            item.status, item.publish_error = "scheduled", None
+        elif a.action == "reject":
+            item.status, item.scheduled_at = "rejected", None
+        else:
+            item.status = "draft"  # agents are on it; the queue shows "writing..."
+        s.add(Approval(tenant_id=item.tenant_id, run_id=item.run_id, content_item_id=item.id, checkpoint="item",
+                       approved=a.action == "approve", note=a.note,
+                       detail={"action": a.action, "version": item.version}))
+        s.commit()
+        run_id, slot_id = item.run_id, item.slot_id
+    if a.action == "rewrite":
+        bg.add_task(rewrite_item, production_payload(run_id, slot_id), item_id, a.note)
+    return {"id": item_id, "status": item.status, "version": item.version, "scheduled_at": item.scheduled_at}
+
+
 @app.get("/api/runs")
 def list_runs():
     with Session() as s:
@@ -186,9 +295,15 @@ def read_run(run_id: str):
         steps = s.scalars(select(Step).where(Step.run_id == run_id).order_by(Step.created_at))
         steps = [{"agent": st.agent, "latency_ms": st.latency_ms, "tokens": st.tokens, "cost_usd": st.cost_usd,
                   "prompt_version": st.prompt_version, "at": st.created_at} for st in steps]
+        audit = {}
+        for ap in s.scalars(select(Approval).where(Approval.run_id == run_id, Approval.content_item_id.is_not(None))
+                            .order_by(Approval.created_at)):
+            audit.setdefault(ap.content_item_id, []).append({"action": ap.detail.get("action"), "note": ap.note,
+                                                             "version": ap.detail.get("version"), "at": ap.created_at})
         items = [{"id": i.id, "slot_id": i.slot_id, "date": i.publish_on, "channel": i.channel, "title": i.title,
                   "plan": i.plan, "status": i.status, "body": i.body, "score": i.score, "version": i.version,
-                  "editor": i.editor}
+                  "editor": i.editor, "history": i.history or [], "scheduled_at": i.scheduled_at,
+                  "publish_error": i.publish_error, "audit": audit.get(i.id, [])}
                  for i in s.scalars(select(ContentItem).where(ContentItem.run_id == run_id)
                                     .order_by(ContentItem.publish_on, ContentItem.slot_id))]
     snap = S["graph"].get_state(cfg(run_id))
@@ -196,7 +311,7 @@ def read_run(run_id: str):
     state = {k: v for k, v in snap.values.items() if k != "production"}  # per-item payloads are large and internal
     return {"id": run.id, "status": run.status, "error": run.error, "pending": pending, "state": state,
             "items": items, "steps": steps, "cost_usd": sum(st["cost_usd"] for st in steps),
-            "tokens": sum(st["tokens"] for st in steps)}
+            "tokens": sum(st["tokens"] for st in steps), "latency_ms": sum(st["latency_ms"] for st in steps)}
 
 
 @app.post("/api/runs/{run_id}/resume")

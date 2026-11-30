@@ -53,11 +53,12 @@ docker-compose.yml   postgres(pgvector) + api + web
 - Editor scores on the 5-point rubric (voice, facts, clarity, CTA, policy); code checks banned words, figures not in the facts, and length, and fails a draft regardless of score. Score < 4 or a failed check → rewrite, max 2 rounds, then hand to human.
 - **Gate:** first-draft rubric avg ≥ 4/5 **and** ≥ 80% of first drafts pass the code checks, on synthetic fixed research for the 5 seed briefs; tokens and seconds per item measured. The rubric is self-scored by the same 8B model, so it is uncalibrated until Phase 4's human-scored set; spot-check the saved drafts.
 
-### Phase 3 — Approval queue + Publisher (week 6)
-- Approval queue: draft beside score, inline edit, approve/reject/rewrite, version history, audit log.
-- Publisher node accepts only `status=approved`; only it reads channel tokens (encrypted, never in prompts).
-- Scheduling via a simple `scheduled_at` poller.
-- Run console: live step list, cost/time per run, re-run one step.
+### Phase 3 — Approval queue + Publisher (week 6) ✅
+- Approval queue: draft beside score, inline edit (re-runs the code checks), approve/reject/rewrite, version history, audit log (Approval rows). An edit voids an earlier approval.
+- Publisher accepts only `status=scheduled` and claims each item atomically, so it is sent once; only it decrypts channel credentials (Fernet, never in prompts). Channels are webhooks (Zapier/Make/own endpoint); native LinkedIn/Mailchimp/WordPress adapters can wait until a pilot client needs one.
+- Scheduling: a 30 s poller thread in the API publishes due items (09:00 UTC on the post's date). A failed publish stays failed until re-approved.
+- Run console: live step list, agent time and tokens per run. "Re-run one step" = the queue's rewrite (one Writer + Editor round with the reviewer's note); research and calendar re-runs are the checkpoint rejects.
+- Calendar month grid with drag-to-reschedule: not built; the queue lists posts by date. Add if pilots ask.
 - **Gate:** full brief → scheduled calendar end-to-end in < 2 h agent time, < 30 min human time.
 
 ### Phase 4 — Evals, guardrails, deploy (weeks 7–8)

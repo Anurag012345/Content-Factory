@@ -9,3 +9,4 @@ web/next-env.d.ts
 *.tsbuildinfo
 .pgdata.log
 api/evals/out/
+.token_key

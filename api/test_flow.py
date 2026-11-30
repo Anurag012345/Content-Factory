@@ -11,8 +11,12 @@ with psycopg.connect(psycopg.conninfo.make_conninfo(TEST_DB, dbname="postgres"),
     if not _c.execute("SELECT 1 FROM pg_database WHERE datname = 'cf_test'").fetchone():
         _c.execute("CREATE DATABASE cf_test")
 os.environ["DATABASE_URL"] = TEST_DB
+os.environ["PUBLISH_POLL_SECONDS"] = "0"  # no background poller; tests call publish_due themselves
+os.environ["TOKEN_KEY"] = "kJ0tH1nM3zq0d8x5P2Wm7cVbN4rT6yUiO9pAsDfGhJk="  # test-only Fernet key
 
-from api import graph, main  # noqa: E402
+from datetime import datetime, timezone  # noqa: E402
+
+from api import graph, main, publisher  # noqa: E402
 from api.agents import brand, editor, research, strategist, writer  # noqa: E402
 from api.db import Base, engine  # noqa: E402
 from api.llm import Usage  # noqa: E402
@@ -181,3 +185,58 @@ def test_ollama_parse(monkeypatch):
     monkeypatch.setattr(llm.httpx, "post", lambda *a, **k: R(full))
     with pytest.raises(RuntimeError, match="context"):
         llm._parse_ollama(research.ResearchOut, "sys", "prompt", "m")
+
+
+def test_approval_queue_and_publisher(monkeypatch):
+    sent = []
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        sent.append((url, headers, json))
+        if "broken" in url:
+            raise RuntimeError(f"could not reach {url}")
+        return type("R", (), {"raise_for_status": lambda self: None})()
+    monkeypatch.setattr(publisher.httpx, "post", fake_post)
+
+    with TestClient(main.app) as c:
+        ws = make_workspace(c)
+        run_id = c.post("/api/runs", json={"workspace_id": ws, "brief": BRIEF}).json()["id"]
+        c.post(f"/api/runs/{run_id}/resume", json={"approved": True})
+        c.post(f"/api/runs/{run_id}/resume", json={"approved": True})
+        blog, li = c.get(f"/api/runs/{run_id}").json()["items"][:2]
+        act = lambda item, **a: c.post(f"/api/items/{item['id']}", json=a)  # noqa: E731
+
+        # approving needs a channel connection; the stored credentials never come back out
+        assert act(blog, action="approve").status_code == 409
+        c.put(f"/api/workspaces/{ws}/connections/blog", json={"url": "https://hooks.test/blog", "token": "s3cret"})
+        listed = c.get(f"/api/workspaces/{ws}/connections").text
+        assert "s3cret" not in listed and "hooks.test" not in listed and '"blog"' in listed
+
+        r = act(blog, action="approve", note="good").json()
+        assert r["status"] == "scheduled" and r["scheduled_at"].startswith("2027-01-04T09:00")
+        assert publisher.publish_due(datetime(2027, 1, 4, 8, tzinfo=timezone.utc)) == 0  # not due yet
+        assert publisher.publish_due(datetime(2027, 1, 5, tzinfo=timezone.utc)) == 1
+        assert publisher.publish_due(datetime(2027, 1, 5, tzinfo=timezone.utc)) == 0  # claimed once, sent once
+        assert len(sent) == 1 and sent[0][1] == {"Authorization": "Bearer s3cret"} and sent[0][2]["channel"] == "blog"
+        assert act(blog, action="edit", body="x").status_code == 409  # published is final
+
+        # in_review is never published; an edit after approval voids it and keeps the old version
+        c.put(f"/api/workspaces/{ws}/connections/linkedin", json={"url": "https://broken.test/hook"})
+        act(li, action="approve")
+        r = act(li, action="edit", body="Prices rose 25% this year.").json()
+        assert r["status"] == "in_review" and r["scheduled_at"] is None and r["version"] == li["version"] + 1
+        assert publisher.publish_due(datetime(2027, 2, 1, tzinfo=timezone.utc)) == 0 and len(sent) == 1
+        item = c.get(f"/api/runs/{run_id}").json()["items"][1]
+        assert item["history"][0]["body"] == li["body"] and "figure 25" in item["editor"]["flags"][0]  # edit re-checked
+        assert [a["action"] for a in item["audit"]] == ["approve", "edit"]
+
+        # rewrite = one more Writer + Editor round on request
+        act(item, action="rewrite", note="use the staging fact")
+        item = c.get(f"/api/runs/{run_id}").json()["items"][1]
+        assert item["status"] == "in_review" and "10 days faster" in item["body"] and len(item["history"]) == 2
+
+        # a failed webhook marks the item failed without leaking the URL, and is not retried by the poller
+        act(item, action="approve")
+        assert publisher.publish_due(datetime(2027, 2, 1, tzinfo=timezone.utc)) == 0
+        item = c.get(f"/api/runs/{run_id}").json()["items"][1]
+        assert item["status"] == "failed" and "broken.test" not in item["publish_error"]
+        assert publisher.publish_due(datetime(2027, 2, 1, tzinfo=timezone.utc)) == 0 and len(sent) == 2
