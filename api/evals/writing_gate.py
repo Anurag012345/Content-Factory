@@ -1,11 +1,16 @@
-"""Phase 2 gate: Strategist + Writer/Editor on fixed (synthetic) research for the 5 seed briefs, one post per channel.
+"""Writing eval: Strategist + Writer/Editor on fixed (synthetic) research for the golden set, one post per channel.
 
 Pass = first drafts average >= 4/5 on the Editor rubric AND >= 80% of first drafts pass the code checks
 (banned words, figures not in the facts, length). The rubric is scored by the same local model that wrote the
 drafts, so it is uncalibrated: read the drafts in the report it writes before trusting a pass.
 
-    python -m api.evals.writing_gate          # about 10-20 minutes on the local GPU
+    python -m api.evals                       # golden set (20 briefs, ~42 posts), about 15-25 minutes on the local GPU
+    python -m api.evals --limit 5             # first 5 briefs only
+
+Each run appends a summary line to history.jsonl (committed, so prompt versions can be compared) and writes the
+drafts plus a CSV for human scoring to out/. Fill human_score (1-5) in the CSV, then `python -m api.evals.calibrate`.
 """
+import csv
 import json
 import time
 from datetime import datetime
@@ -18,8 +23,8 @@ HERE = Path(__file__).parent
 SCORE_GATE, CHECK_GATE = 4.0, 0.8
 
 
-def main():
-    fixtures = json.loads((HERE / "writing_fixtures.json").read_text())["fixtures"]
+def main(limit: int | None = None):
+    fixtures = json.loads((HERE / "writing_fixtures.json").read_text(encoding="utf-8"))["fixtures"][:limit]
     rows, report = [], [f"# Writing gate report\n\nModel `{STRONG}` · prompts {strategist.PROMPT_VERSION}, "
                         f"{writer.PROMPT_VERSION}, {editor.PROMPT_VERSION} · {datetime.now():%Y-%m-%d %H:%M}\n"]
     for f in fixtures:
@@ -35,12 +40,13 @@ def main():
                                      log=lambda agent, o, usage, *a: tokens.append(usage.tokens))
             secs = time.perf_counter() - t
             first, rev = out["first"], out["review"]
-            rows.append({"first_score": first["score"], "first_clean": not first["flags"], "passed": rev["passed"],
-                         "rounds": out["rounds"], "tokens": sum(tokens), "secs": secs})
+            rows.append({"id": len(rows) + 1, "fixture": f["name"], "channel": item["channel"], "title": out["draft"].title,
+                         "first_score": first["score"], "first_clean": not first["flags"], "score": rev["score"],
+                         "passed": rev["passed"], "rounds": out["rounds"], "tokens": sum(tokens), "secs": secs})
             print(f"  {item['channel']:<8} first {first['score']:.1f}{' FLAGS' if first['flags'] else '      '}"
                   f"  final {rev['score']:.1f} {'pass' if rev['passed'] else 'FAIL'}  {out['rounds']} rounds"
                   f"  {sum(tokens)} tok  {secs:.0f}s")
-            report.append(f"## {f['name']} · {item['channel']} · {out['draft'].title}\n\n"
+            report.append(f"## #{len(rows)} · {f['name']} · {item['channel']} · {out['draft'].title}\n\n"
                           f"First draft {first['score']}/5, checks: {', '.join(first['flags']) or 'clean'}. "
                           f"Final {rev['score']}/5 after {out['rounds']} round(s), "
                           f"{'passed' if rev['passed'] else 'needs a human'}. Scores {rev['scores']}.\n\n"
@@ -54,14 +60,25 @@ def main():
                f"first drafts passing code checks {clean:.0%} (gate {CHECK_GATE:.0%}) · passed after rewrites {final:.0%} · "
                f"per post {sum(r['tokens'] for r in rows) / n:.0f} tokens, {sum(r['secs'] for r in rows) / n:.0f}s, $0")
     ok = avg >= SCORE_GATE and clean >= CHECK_GATE
+    stamp = f"{datetime.now():%Y%m%d-%H%M}"
     out_dir = HERE / "out"
     out_dir.mkdir(exist_ok=True)
-    path = out_dir / f"writing-gate-{datetime.now():%Y%m%d-%H%M}.md"
+    path = out_dir / f"writing-gate-{stamp}.md"
     report.insert(1, f"**{'GATE PASS' if ok else 'GATE FAIL'}**: {summary}\n")
     path.write_text("\n".join(report), encoding="utf-8")
-    print(f"\n{summary}\n{'GATE PASS' if ok else 'GATE FAIL'} (spot-check the drafts: {path})")
-    raise SystemExit(0 if ok else 1)
+    with (out_dir / f"writing-gate-{stamp}-human.csv").open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)  # the human scores the final draft, the one a reviewer would approve
+        w.writerow(["id", "fixture", "channel", "title", "editor_score", "human_score"])
+        w.writerows([r["id"], r["fixture"], r["channel"], r["title"], r["score"], ""] for r in rows)
+    with (HERE / "history.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"at": f"{datetime.now():%Y-%m-%d %H:%M}", "model": STRONG,
+                             "prompts": [strategist.PROMPT_VERSION, writer.PROMPT_VERSION, editor.PROMPT_VERSION],
+                             "fixtures": len(fixtures), "posts": n, "first_score": round(avg, 2), "first_clean": round(clean, 2),
+                             "final_pass": round(final, 2), "tokens_per_post": round(sum(r["tokens"] for r in rows) / n),
+                             "secs_per_post": round(sum(r["secs"] for r in rows) / n), "gate": ok}) + "\n")
+    print(f"\n{summary}\n{'GATE PASS' if ok else 'GATE FAIL'} (drafts: {path}; score them in the -human.csv next to it)")
+    return ok
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(0 if main() else 1)

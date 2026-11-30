@@ -1,90 +1,1433 @@
 {
-  "_note": "SYNTHETIC research claims and brand kits for the Phase 2 writing gate. Not real sources or statistics; they only give the Writer fixed facts so drafts are comparable across prompt versions.",
+  "_note": "SYNTHETIC research claims and brand kits for the writing gate and golden eval set. Not real sources or statistics; they only give the Writer fixed facts so drafts are comparable across prompt versions.",
   "fixtures": [
     {
       "name": "Austin real estate agency",
-      "brief": {"niche": "residential real estate in Austin, Texas", "goals": "generate more seller listing leads",
-                "channels": ["blog", "linkedin", "email"], "start_date": "2027-01-04", "frequency": {"blog": 1, "linkedin": 1, "email": 1}},
-      "brand_kit": {"voice": "Warm, plain-spoken and local. Short sentences, no jargon.", "audience": "Austin homeowners thinking about selling in the next 12 months",
-                    "topics": ["pricing", "staging", "market updates"], "banned_words": ["cheap", "guarantee"],
-                    "dos": ["Explain market terms in plain English", "Offer a free home valuation"], "donts": ["Promise a sale price or timeline"]},
-      "samples": ["Thinking of selling this spring? Our Austin team handles pricing, staging and paperwork so you don't have to. Book a free home valuation.",
-                  "Market update: inventory is up across Travis County. Here's what that means for your asking price, in plain English."],
+      "brief": {
+        "niche": "residential real estate in Austin, Texas",
+        "goals": "generate more seller listing leads",
+        "channels": [
+          "blog",
+          "linkedin",
+          "email"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "blog": 1,
+          "linkedin": 1,
+          "email": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Warm, plain-spoken and local. Short sentences, no jargon.",
+        "audience": "Austin homeowners thinking about selling in the next 12 months",
+        "topics": [
+          "pricing",
+          "staging",
+          "market updates"
+        ],
+        "banned_words": [
+          "cheap",
+          "guarantee"
+        ],
+        "dos": [
+          "Explain market terms in plain English",
+          "Offer a free home valuation"
+        ],
+        "donts": [
+          "Promise a sale price or timeline"
+        ]
+      },
+      "samples": [
+        "Thinking of selling this spring? Our Austin team handles pricing, staging and paperwork so you don't have to. Book a free home valuation.",
+        "Market update: inventory is up across Travis County. Here's what that means for your asking price, in plain English."
+      ],
       "claims": [
-        {"id": 1, "kind": "trend", "text": "Months of housing inventory in Austin rose to 4.1 in 2026."},
-        {"id": 2, "kind": "trend", "text": "Staged homes in Austin sold about 10 days faster than unstaged homes in a survey of 300 agents."},
-        {"id": 3, "kind": "competitor_theme", "text": "Competing brokerages publish monthly neighbourhood price guides."},
-        {"id": 4, "kind": "competitor_theme", "text": "Competitors post short video market updates on LinkedIn every week."},
-        {"id": 5, "kind": "keyword", "text": "Austin home value estimate"},
-        {"id": 6, "kind": "keyword", "text": "sell my house fast Austin"}
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Months of housing inventory in Austin rose to 4.1 in 2026."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Staged homes in Austin sold about 10 days faster than unstaged homes in a survey of 300 agents."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competing brokerages publish monthly neighbourhood price guides."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Competitors post short video market updates on LinkedIn every week."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "Austin home value estimate"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "sell my house fast Austin"
+        }
       ]
     },
     {
       "name": "B2B SaaS for HR teams",
-      "brief": {"niche": "HR onboarding software for mid-size companies", "goals": "increase free-trial sign-ups",
-                "channels": ["blog", "linkedin"], "start_date": "2027-01-04", "frequency": {"blog": 1, "linkedin": 1}},
-      "brand_kit": {"voice": "Confident, practical and friendly. Speaks to busy HR leads as peers.", "audience": "HR managers and people-ops leads at 50 to 500 person companies",
-                    "topics": ["onboarding", "employee experience", "HR automation"], "banned_words": ["revolutionary", "synergy"],
-                    "dos": ["Give one practical tip per post", "Mention the 14-day free trial"], "donts": ["Disparage competitors by name"]},
-      "samples": ["New hire starts Monday? Here's a 5-step checklist your managers will actually use. Try it free for 14 days.",
-                  "Onboarding is not paperwork. It's the first impression of your culture. Here's how to make week one count."],
+      "brief": {
+        "niche": "HR onboarding software for mid-size companies",
+        "goals": "increase free-trial sign-ups",
+        "channels": [
+          "blog",
+          "linkedin"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "blog": 1,
+          "linkedin": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Confident, practical and friendly. Speaks to busy HR leads as peers.",
+        "audience": "HR managers and people-ops leads at 50 to 500 person companies",
+        "topics": [
+          "onboarding",
+          "employee experience",
+          "HR automation"
+        ],
+        "banned_words": [
+          "revolutionary",
+          "synergy"
+        ],
+        "dos": [
+          "Give one practical tip per post",
+          "Mention the 14-day free trial"
+        ],
+        "donts": [
+          "Disparage competitors by name"
+        ]
+      },
+      "samples": [
+        "New hire starts Monday? Here's a 5-step checklist your managers will actually use. Try it free for 14 days.",
+        "Onboarding is not paperwork. It's the first impression of your culture. Here's how to make week one count."
+      ],
       "claims": [
-        {"id": 1, "kind": "trend", "text": "Companies with a structured onboarding programme report 50% higher new-hire retention after one year."},
-        {"id": 2, "kind": "trend", "text": "HR teams spend about 6 hours per new hire on onboarding paperwork."},
-        {"id": 3, "kind": "competitor_theme", "text": "Competitors publish onboarding checklist templates as lead magnets."},
-        {"id": 4, "kind": "keyword", "text": "employee onboarding checklist"},
-        {"id": 5, "kind": "keyword", "text": "onboarding software for small business"}
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Companies with a structured onboarding programme report 50% higher new-hire retention after one year."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "HR teams spend about 6 hours per new hire on onboarding paperwork."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competitors publish onboarding checklist templates as lead magnets."
+        },
+        {
+          "id": 4,
+          "kind": "keyword",
+          "text": "employee onboarding checklist"
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "onboarding software for small business"
+        }
       ]
     },
     {
       "name": "DTC skincare brand",
-      "brief": {"niche": "fragrance-free skincare for sensitive skin", "goals": "grow the email list and repeat purchases",
-                "channels": ["blog", "email"], "start_date": "2027-01-04", "frequency": {"blog": 1, "email": 1}},
-      "brand_kit": {"voice": "Calm, reassuring and science-literate without being clinical.", "audience": "Women aged 25 to 40 who want simple, fragrance-free skincare",
-                    "topics": ["sensitive skin", "routines", "ingredients"], "banned_words": ["miracle", "cure", "anti-aging"],
-                    "dos": ["Recommend patch testing", "Keep routines to three steps or fewer"], "donts": ["Make medical claims"]},
-      "samples": ["Three steps, zero fragrance. Our simplest routine for skin that reacts to everything.",
-                  "Why fragrance-free? Because 'gentle' shouldn't need a disclaimer. Here's what we leave out, and why."],
+      "brief": {
+        "niche": "fragrance-free skincare for sensitive skin",
+        "goals": "grow the email list and repeat purchases",
+        "channels": [
+          "blog",
+          "email"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "blog": 1,
+          "email": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Calm, reassuring and science-literate without being clinical.",
+        "audience": "Women aged 25 to 40 who want simple, fragrance-free skincare",
+        "topics": [
+          "sensitive skin",
+          "routines",
+          "ingredients"
+        ],
+        "banned_words": [
+          "miracle",
+          "cure",
+          "anti-aging"
+        ],
+        "dos": [
+          "Recommend patch testing",
+          "Keep routines to three steps or fewer"
+        ],
+        "donts": [
+          "Make medical claims"
+        ]
+      },
+      "samples": [
+        "Three steps, zero fragrance. Our simplest routine for skin that reacts to everything.",
+        "Why fragrance-free? Because 'gentle' shouldn't need a disclaimer. Here's what we leave out, and why."
+      ],
       "claims": [
-        {"id": 1, "kind": "trend", "text": "Searches for fragrance-free skincare grew 35% year over year in 2026."},
-        {"id": 2, "kind": "trend", "text": "Shoppers increasingly prefer routines with three products or fewer."},
-        {"id": 3, "kind": "competitor_theme", "text": "Competitors run ingredient-explainer email series."},
-        {"id": 4, "kind": "keyword", "text": "fragrance free moisturizer for sensitive skin"},
-        {"id": 5, "kind": "keyword", "text": "simple skincare routine"}
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Searches for fragrance-free skincare grew 35% year over year in 2026."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Shoppers increasingly prefer routines with three products or fewer."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competitors run ingredient-explainer email series."
+        },
+        {
+          "id": 4,
+          "kind": "keyword",
+          "text": "fragrance free moisturizer for sensitive skin"
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "simple skincare routine"
+        }
       ]
     },
     {
       "name": "Local dental clinic",
-      "brief": {"niche": "family dental clinic", "goals": "more new-patient bookings for check-ups",
-                "channels": ["blog", "email"], "start_date": "2027-01-04", "frequency": {"blog": 1, "email": 1}},
-      "brand_kit": {"voice": "Gentle, reassuring and family-friendly.", "audience": "Parents within 10 miles of the clinic booking for themselves and their children",
-                    "topics": ["check-ups", "kids' dental care", "prevention"], "banned_words": ["painless", "guarantee"],
-                    "dos": ["Mention online booking", "Keep advice general, not diagnostic"], "donts": ["Give medical diagnoses"]},
-      "samples": ["Back-to-school check-ups are open! Book online in two minutes and bring the whole family.",
-                  "Nervous about the dentist? So are lots of our patients. Here's what a first visit with us looks like."],
+      "brief": {
+        "niche": "family dental clinic",
+        "goals": "more new-patient bookings for check-ups",
+        "channels": [
+          "blog",
+          "email"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "blog": 1,
+          "email": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Gentle, reassuring and family-friendly.",
+        "audience": "Parents within 10 miles of the clinic booking for themselves and their children",
+        "topics": [
+          "check-ups",
+          "kids' dental care",
+          "prevention"
+        ],
+        "banned_words": [
+          "painless",
+          "guarantee"
+        ],
+        "dos": [
+          "Mention online booking",
+          "Keep advice general, not diagnostic"
+        ],
+        "donts": [
+          "Give medical diagnoses"
+        ]
+      },
+      "samples": [
+        "Back-to-school check-ups are open! Book online in two minutes and bring the whole family.",
+        "Nervous about the dentist? So are lots of our patients. Here's what a first visit with us looks like."
+      ],
       "claims": [
-        {"id": 1, "kind": "trend", "text": "Dental associations recommend a check-up every 6 months for most children."},
-        {"id": 2, "kind": "trend", "text": "Parents increasingly book appointments online outside office hours."},
-        {"id": 3, "kind": "competitor_theme", "text": "Nearby clinics publish first-visit guides for nervous patients."},
-        {"id": 4, "kind": "keyword", "text": "family dentist near me"},
-        {"id": 5, "kind": "keyword", "text": "kids dental check up"}
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Dental associations recommend a check-up every 6 months for most children."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Parents increasingly book appointments online outside office hours."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Nearby clinics publish first-visit guides for nervous patients."
+        },
+        {
+          "id": 4,
+          "kind": "keyword",
+          "text": "family dentist near me"
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "kids dental check up"
+        }
       ]
     },
     {
       "name": "Accounting firm for startups",
-      "brief": {"niche": "outsourced accounting and tax for startups", "goals": "book more discovery calls",
-                "channels": ["blog", "linkedin", "email"], "start_date": "2027-01-04", "frequency": {"blog": 1, "linkedin": 1, "email": 1}},
-      "brand_kit": {"voice": "Clear, direct and founder-friendly. Explains finance without condescension.", "audience": "Founders of seed to Series A startups in the US",
-                    "topics": ["bookkeeping", "taxes", "fundraising readiness"], "banned_words": ["cheap", "hassle-free"],
-                    "dos": ["Use concrete examples", "Invite readers to book a 20-minute discovery call"], "donts": ["Give individual tax advice"]},
-      "samples": ["Raising a seed round? Investors will ask for clean books. Here's the 3-document checklist we give every founder.",
-                  "Your first tax season as a startup doesn't have to be a fire drill. Book a 20-minute call and we'll map it out."],
+      "brief": {
+        "niche": "outsourced accounting and tax for startups",
+        "goals": "book more discovery calls",
+        "channels": [
+          "blog",
+          "linkedin",
+          "email"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "blog": 1,
+          "linkedin": 1,
+          "email": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Clear, direct and founder-friendly. Explains finance without condescension.",
+        "audience": "Founders of seed to Series A startups in the US",
+        "topics": [
+          "bookkeeping",
+          "taxes",
+          "fundraising readiness"
+        ],
+        "banned_words": [
+          "cheap",
+          "hassle-free"
+        ],
+        "dos": [
+          "Use concrete examples",
+          "Invite readers to book a 20-minute discovery call"
+        ],
+        "donts": [
+          "Give individual tax advice"
+        ]
+      },
+      "samples": [
+        "Raising a seed round? Investors will ask for clean books. Here's the 3-document checklist we give every founder.",
+        "Your first tax season as a startup doesn't have to be a fire drill. Book a 20-minute call and we'll map it out."
+      ],
       "claims": [
-        {"id": 1, "kind": "trend", "text": "Investors in due diligence most often request monthly financial statements and a cap table."},
-        {"id": 2, "kind": "trend", "text": "Startups that close their books monthly prepare for fundraising about 3 weeks faster."},
-        {"id": 3, "kind": "competitor_theme", "text": "Competitors publish fundraising-readiness checklists."},
-        {"id": 4, "kind": "keyword", "text": "startup bookkeeping services"},
-        {"id": 5, "kind": "keyword", "text": "startup tax deadlines"}
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Investors in due diligence most often request monthly financial statements and a cap table."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Startups that close their books monthly prepare for fundraising about 3 weeks faster."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competitors publish fundraising-readiness checklists."
+        },
+        {
+          "id": 4,
+          "kind": "keyword",
+          "text": "startup bookkeeping services"
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "startup tax deadlines"
+        }
+      ]
+    },
+    {
+      "name": "Neighbourhood coffee roaster",
+      "brief": {
+        "niche": "specialty coffee roastery and cafe in Portland",
+        "goals": "grow online bean subscriptions",
+        "channels": [
+          "email",
+          "linkedin"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "email": 1,
+          "linkedin": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Friendly, curious and a little nerdy about coffee.",
+        "audience": "Home brewers in the Pacific Northwest",
+        "topics": [
+          "single origin",
+          "brewing tips",
+          "subscriptions"
+        ],
+        "banned_words": [
+          "best",
+          "artisanal"
+        ],
+        "dos": [
+          "Name the farm or region",
+          "Give one brewing tip"
+        ],
+        "donts": [
+          "Claim health benefits"
+        ]
+      },
+      "samples": [
+        "This month's beans come from a small co-op in Huila. Brew them at 94 degrees for a bright, jammy cup.",
+        "Subscribers get first pick of every new lot. Skip or pause any month."
+      ],
+      "claims": [
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Coffee subscription sign-ups in the US grew 18% in 2026."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Home brewers said freshness was the top reason they buy from local roasters."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competing roasters send a monthly origin story email."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Larger brands run discount codes on social media."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "fresh coffee subscription"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "pour over brewing guide"
+        }
+      ]
+    },
+    {
+      "name": "Personal injury law firm",
+      "brief": {
+        "niche": "personal injury law in Chicago",
+        "goals": "increase free consultation requests",
+        "channels": [
+          "blog",
+          "email"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "blog": 1,
+          "email": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Calm, clear and compassionate. Never salesy.",
+        "audience": "People in Chicago recently hurt in an accident",
+        "topics": [
+          "what to do after an accident",
+          "insurance claims",
+          "your rights"
+        ],
+        "banned_words": [
+          "guarantee",
+          "win"
+        ],
+        "dos": [
+          "Explain next steps simply",
+          "Offer a free consultation"
+        ],
+        "donts": [
+          "Promise an outcome or amount",
+          "Give legal advice for a specific case"
+        ]
+      },
+      "samples": [
+        "After an accident, the days that follow are confusing. Here is what to write down while you remember it.",
+        "Our consultations are free and there is no fee unless we recover compensation for you."
+      ],
+      "claims": [
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Most injury claims in Illinois must be filed within two years of the accident."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Insurance adjusters often contact injured people within 48 hours."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competing firms publish checklists of what to do after a car accident."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Competitors advertise heavily on local TV."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "what to do after a car accident Chicago"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "personal injury lawyer free consultation"
+        }
+      ]
+    },
+    {
+      "name": "Indie fitness studio",
+      "brief": {
+        "niche": "boutique strength training studio in Denver",
+        "goals": "fill the 6am and 7pm classes",
+        "channels": [
+          "linkedin",
+          "email"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "linkedin": 1,
+          "email": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Energetic, encouraging and inclusive. No body shaming.",
+        "audience": "Busy professionals in Denver new to strength training",
+        "topics": [
+          "strength basics",
+          "class schedule",
+          "community"
+        ],
+        "banned_words": [
+          "shred",
+          "bikini body"
+        ],
+        "dos": [
+          "Welcome beginners",
+          "Mention the first class is free"
+        ],
+        "donts": [
+          "Promise weight loss numbers"
+        ]
+      },
+      "samples": [
+        "New to lifting? Our coaches start everyone with the basics: squat, hinge, push and pull.",
+        "Your first class is on us. Bring water and wear shoes you can move in."
+      ],
+      "claims": [
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Strength training participation among adults over 30 rose 12% in 2026."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Members who attend twice a week stay three times longer than once-a-week members."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competing studios post member transformation stories."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Big-box gyms run January joining-fee waivers."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "beginner strength training Denver"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "small group fitness classes"
+        }
+      ]
+    },
+    {
+      "name": "Cybersecurity consultancy",
+      "brief": {
+        "niche": "managed security services for small businesses",
+        "goals": "book security assessments",
+        "channels": [
+          "blog",
+          "linkedin"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "blog": 1,
+          "linkedin": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Plain-spoken and reassuring. Explains risk without fear-mongering.",
+        "audience": "Owners and IT leads of 10 to 100 person businesses",
+        "topics": [
+          "phishing",
+          "backups",
+          "security basics"
+        ],
+        "banned_words": [
+          "unhackable",
+          "bulletproof"
+        ],
+        "dos": [
+          "Give one practical step",
+          "Offer a free assessment"
+        ],
+        "donts": [
+          "Use scare tactics",
+          "Name breached companies"
+        ]
+      },
+      "samples": [
+        "Most small-business breaches start with one email. A ten-minute training cuts that risk.",
+        "Backups only help if you test them. When did you last restore a file?"
+      ],
+      "claims": [
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Phishing was the starting point of 61% of small-business incidents in a 2026 industry survey."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Only 1 in 4 small businesses tested a backup restore in the last year."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competitors publish annual threat reports."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Competing firms offer free phishing simulations."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "small business cybersecurity checklist"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "managed security services"
+        }
+      ]
+    },
+    {
+      "name": "Organic baby food brand",
+      "brief": {
+        "niche": "organic baby food pouches sold online",
+        "goals": "grow repeat orders",
+        "channels": [
+          "email",
+          "blog"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "email": 1,
+          "blog": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Warm, honest and reassuring for tired parents.",
+        "audience": "Parents of babies aged 6 to 24 months",
+        "topics": [
+          "first foods",
+          "ingredients",
+          "feeding routines"
+        ],
+        "banned_words": [
+          "superfood",
+          "miracle"
+        ],
+        "dos": [
+          "List real ingredients",
+          "Suggest one simple feeding idea"
+        ],
+        "donts": [
+          "Give medical or allergy advice",
+          "Shame parents' choices"
+        ]
+      },
+      "samples": [
+        "Our pear and spinach pouch has two ingredients. That's it.",
+        "Starting solids? Try one new food every few days and watch how your baby reacts."
+      ],
+      "claims": [
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Parents said ingredient lists were the top factor when choosing baby food in a 2026 survey."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Repeat orders were 30% higher for subscribers who chose their own flavors."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competitors send weekly feeding-stage emails."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Competing brands partner with parenting influencers."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "organic baby food pouches"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "first foods for baby"
+        }
+      ]
+    },
+    {
+      "name": "Commercial cleaning company",
+      "brief": {
+        "niche": "office cleaning services in Atlanta",
+        "goals": "win more office contracts",
+        "channels": [
+          "linkedin",
+          "email"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "linkedin": 1,
+          "email": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Professional, dependable and to the point.",
+        "audience": "Office managers and facilities leads in Atlanta",
+        "topics": [
+          "office hygiene",
+          "reliability",
+          "green cleaning"
+        ],
+        "banned_words": [
+          "spotless guarantee",
+          "cheapest"
+        ],
+        "dos": [
+          "Mention vetted, insured staff",
+          "Offer a free walkthrough quote"
+        ],
+        "donts": [
+          "Criticise current cleaners"
+        ]
+      },
+      "samples": [
+        "Our crews are background-checked, insured and on the same schedule every week.",
+        "We use low-odour, green-certified products so the office is ready by 8am."
+      ],
+      "claims": [
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Office managers listed reliability as their top complaint about cleaning vendors."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Demand for green-certified cleaning products in offices grew in 2026."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competitors advertise lowest-price quotes."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Competing firms post before-and-after photos."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "office cleaning Atlanta"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "commercial cleaning quote"
+        }
+      ]
+    },
+    {
+      "name": "Language learning app",
+      "brief": {
+        "niche": "mobile app for learning Spanish",
+        "goals": "increase paid subscriptions",
+        "channels": [
+          "linkedin",
+          "blog"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "linkedin": 1,
+          "blog": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Playful, encouraging and clear.",
+        "audience": "Adults learning Spanish for travel or work",
+        "topics": [
+          "daily practice",
+          "conversation",
+          "streaks"
+        ],
+        "banned_words": [
+          "fluent in 30 days",
+          "effortless"
+        ],
+        "dos": [
+          "Give one Spanish phrase",
+          "Encourage short daily practice"
+        ],
+        "donts": [
+          "Promise fluency timelines"
+        ]
+      },
+      "samples": [
+        "Today's phrase: ¿Me puede ayudar? It means 'Can you help me?'",
+        "Ten minutes a day beats an hour once a week. Keep your streak going."
+      ],
+      "claims": [
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Learners who practised five days a week completed twice as many lessons."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Spanish was the most studied language among US app users in 2026."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competitors run streak challenges with leaderboards."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Competing apps offer live tutor sessions."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "learn Spanish app"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "Spanish phrases for travel"
+        }
+      ]
+    },
+    {
+      "name": "Wedding photographer",
+      "brief": {
+        "niche": "wedding photography in the Scottish Highlands",
+        "goals": "book more 2027 weddings",
+        "channels": [
+          "email",
+          "linkedin"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "email": 1,
+          "linkedin": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Romantic but down to earth. Personal, first person.",
+        "audience": "Couples planning a Highlands wedding",
+        "topics": [
+          "elopements",
+          "planning tips",
+          "weather"
+        ],
+        "banned_words": [
+          "perfect",
+          "stunning"
+        ],
+        "dos": [
+          "Share one planning tip",
+          "Invite couples to a video call"
+        ],
+        "donts": [
+          "Disparage other photographers"
+        ]
+      },
+      "samples": [
+        "Highland weather changes fast. I always scout a sheltered spot so we never lose the golden hour.",
+        "Eloping? Some of my favourite days had six guests and a dog."
+      ],
+      "claims": [
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Small weddings and elopements made up a growing share of Highlands bookings in 2026."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Couples book their photographer about 14 months ahead on average."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competing photographers post full wedding galleries on blogs."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Competitors offer elopement packages with planning included."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "Highlands elopement photographer"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "Scotland wedding photographer"
+        }
+      ]
+    },
+    {
+      "name": "Solar installer",
+      "brief": {
+        "niche": "residential solar panel installation in Arizona",
+        "goals": "generate qualified installation leads",
+        "channels": [
+          "blog",
+          "email"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "blog": 1,
+          "email": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Straightforward, practical and numbers-literate.",
+        "audience": "Arizona homeowners with high summer power bills",
+        "topics": [
+          "savings",
+          "financing",
+          "installation process"
+        ],
+        "banned_words": [
+          "free energy",
+          "guaranteed savings"
+        ],
+        "dos": [
+          "Explain the process step by step",
+          "Offer a free roof assessment"
+        ],
+        "donts": [
+          "Promise a specific bill amount"
+        ]
+      },
+      "samples": [
+        "Our installs take one or two days. Permits and utility sign-off take longer, and we handle both.",
+        "Not sure your roof is right for solar? A free assessment takes 30 minutes."
+      ],
+      "claims": [
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Arizona homes use the most electricity in July and August for cooling."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Residential solar installs in Arizona rose 9% in 2026."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competitors advertise zero-down financing."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Competing installers publish savings calculators."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "solar panels Arizona cost"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "residential solar installation"
+        }
+      ]
+    },
+    {
+      "name": "Pet grooming salon",
+      "brief": {
+        "niche": "dog grooming salon in San Diego",
+        "goals": "increase repeat bookings",
+        "channels": [
+          "linkedin",
+          "email"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "linkedin": 1,
+          "email": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Cheerful, caring and pet-obsessed.",
+        "audience": "Dog owners in San Diego",
+        "topics": [
+          "grooming tips",
+          "coat care",
+          "booking"
+        ],
+        "banned_words": [
+          "cheap",
+          "sedate"
+        ],
+        "dos": [
+          "Give one at-home care tip",
+          "Mention online booking"
+        ],
+        "donts": [
+          "Give veterinary advice"
+        ]
+      },
+      "samples": [
+        "Brush double-coated breeds twice a week in spring to keep shedding under control.",
+        "Book online in under a minute. We'll text you when your pup is ready."
+      ],
+      "claims": [
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Dog owners who book every six weeks report fewer matted coats."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Online booking requests at local groomers doubled since 2024."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competitors post before-and-after grooming photos."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Mobile grooming vans advertise door-to-door service."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "dog grooming San Diego"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "how often to groom a dog"
+        }
+      ]
+    },
+    {
+      "name": "Online bookkeeping course",
+      "brief": {
+        "niche": "online bookkeeping course for freelancers",
+        "goals": "grow course enrolments",
+        "channels": [
+          "blog",
+          "linkedin"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "blog": 1,
+          "linkedin": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Clear, patient and practical. No accounting jargon without explanation.",
+        "audience": "Freelancers and solo business owners",
+        "topics": [
+          "bookkeeping basics",
+          "taxes made simple",
+          "tools"
+        ],
+        "banned_words": [
+          "get rich",
+          "secret"
+        ],
+        "dos": [
+          "Explain one concept simply",
+          "Invite readers to the free first lesson"
+        ],
+        "donts": [
+          "Give individual tax advice"
+        ]
+      },
+      "samples": [
+        "Bookkeeping is just recording money in and money out. Start with a weekly ten-minute habit.",
+        "The first lesson is free: set up your categories in under an hour."
+      ],
+      "claims": [
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Freelancers spend about five hours a month on admin tasks like invoicing and bookkeeping."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Searches for bookkeeping basics peak in January and April."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competitors offer free spreadsheet templates."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Competing courses partner with accounting software brands."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "bookkeeping for freelancers"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "learn bookkeeping online"
+        }
+      ]
+    },
+    {
+      "name": "Electric bike shop",
+      "brief": {
+        "niche": "electric bike shop and repairs in Amsterdam",
+        "goals": "increase test ride bookings",
+        "channels": [
+          "email",
+          "linkedin"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "email": 1,
+          "linkedin": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Relaxed, practical and local.",
+        "audience": "Commuters in Amsterdam considering an e-bike",
+        "topics": [
+          "commuting",
+          "maintenance",
+          "test rides"
+        ],
+        "banned_words": [
+          "fastest",
+          "cheapest"
+        ],
+        "dos": [
+          "Mention free test rides",
+          "Give one maintenance tip"
+        ],
+        "donts": [
+          "Encourage riding above legal speed limits"
+        ]
+      },
+      "samples": [
+        "Book a free test ride and try our three most popular commuter e-bikes in one afternoon.",
+        "Keep your battery between 20 and 80 percent for a longer life."
+      ],
+      "claims": [
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "E-bike sales in the Netherlands overtook regular bike sales in 2026."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Commuters cited hills and headwinds as top reasons to switch to an e-bike."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competitors offer monthly lease plans."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Competing shops run winter service discounts."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "e-bike test ride Amsterdam"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "e-bike battery care"
+        }
+      ]
+    },
+    {
+      "name": "Mental health therapy practice",
+      "brief": {
+        "niche": "online therapy practice for anxiety",
+        "goals": "increase intro call bookings",
+        "channels": [
+          "blog",
+          "email"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "blog": 1,
+          "email": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Gentle, validating and clear. Never clinical-cold.",
+        "audience": "Adults experiencing anxiety who are new to therapy",
+        "topics": [
+          "anxiety",
+          "what therapy is like",
+          "coping skills"
+        ],
+        "banned_words": [
+          "cure",
+          "fix"
+        ],
+        "dos": [
+          "Normalise asking for help",
+          "Offer a free 15-minute intro call"
+        ],
+        "donts": [
+          "Diagnose readers",
+          "Give crisis advice beyond pointing to emergency services"
+        ]
+      },
+      "samples": [
+        "Feeling anxious is not a flaw. Therapy is a place to understand it, at your own pace.",
+        "Not sure therapy is for you? A 15-minute intro call is a no-pressure way to find out."
+      ],
+      "claims": [
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Online therapy sessions grew steadily since 2023 as people preferred to start from home."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "First-time clients said not knowing what to expect was the main reason they delayed therapy."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competitors publish anxiety self-assessment quizzes."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Competing practices list therapist bios with video intros."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "online therapy for anxiety"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "what to expect in first therapy session"
+        }
+      ]
+    },
+    {
+      "name": "Craft brewery",
+      "brief": {
+        "niche": "craft brewery and taproom in Leeds",
+        "goals": "grow taproom visits and events",
+        "channels": [
+          "linkedin",
+          "email"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "linkedin": 1,
+          "email": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Witty, welcoming and proud of Yorkshire.",
+        "audience": "Beer fans and local groups in Leeds",
+        "topics": [
+          "new releases",
+          "events",
+          "brewing process"
+        ],
+        "banned_words": [
+          "cheap",
+          "binge"
+        ],
+        "dos": [
+          "Mention one new beer by style",
+          "Promote the next event"
+        ],
+        "donts": [
+          "Encourage excessive drinking"
+        ]
+      },
+      "samples": [
+        "New in the taproom: a hazy pale brewed with Yorkshire honey. Pints from Friday.",
+        "Quiz night is back on Thursdays. Teams of up to six, no booking needed."
+      ],
+      "claims": [
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Taproom visits made up a growing share of small brewery revenue in 2026."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Low and no-alcohol beer sales in the UK rose 15% in 2026."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competing breweries host monthly tap takeovers."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Competitors sell mixed cases online with local delivery."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "craft beer Leeds"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "taproom events Leeds"
+        }
+      ]
+    },
+    {
+      "name": "Home renovation contractor",
+      "brief": {
+        "niche": "kitchen and bathroom renovation in Toronto",
+        "goals": "book more in-home estimates",
+        "channels": [
+          "blog",
+          "linkedin"
+        ],
+        "start_date": "2027-01-04",
+        "frequency": {
+          "blog": 1,
+          "linkedin": 1
+        }
+      },
+      "brand_kit": {
+        "voice": "Trustworthy, organised and plain-spoken.",
+        "audience": "Toronto homeowners planning a kitchen or bathroom renovation",
+        "topics": [
+          "planning",
+          "budgeting",
+          "timelines"
+        ],
+        "banned_words": [
+          "cheap",
+          "guaranteed"
+        ],
+        "dos": [
+          "Explain the renovation steps",
+          "Offer an in-home estimate"
+        ],
+        "donts": [
+          "Promise fixed timelines before an estimate"
+        ]
+      },
+      "samples": [
+        "A good renovation starts with a written scope. We walk through every room before quoting.",
+        "Permits matter. We pull them for every job so your insurance stays valid."
+      ],
+      "claims": [
+        {
+          "id": 1,
+          "kind": "trend",
+          "text": "Kitchen renovations were the most requested home project in Toronto in 2026."
+        },
+        {
+          "id": 2,
+          "kind": "trend",
+          "text": "Homeowners said surprise costs were their biggest renovation worry."
+        },
+        {
+          "id": 3,
+          "kind": "competitor_theme",
+          "text": "Competitors publish renovation cost guides."
+        },
+        {
+          "id": 4,
+          "kind": "competitor_theme",
+          "text": "Competing contractors share project videos on LinkedIn."
+        },
+        {
+          "id": 5,
+          "kind": "keyword",
+          "text": "kitchen renovation Toronto"
+        },
+        {
+          "id": 6,
+          "kind": "keyword",
+          "text": "bathroom renovation cost"
+        }
       ]
     }
   ]

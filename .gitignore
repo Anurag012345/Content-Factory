@@ -6,6 +6,7 @@ web/node_modules/
 web/.next/
 web/next-env.d.ts
 .env
+.env.local
 *.tsbuildinfo
 .pgdata.log
 api/evals/out/

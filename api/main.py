@@ -1,24 +1,29 @@
 import os
+from contextvars import ContextVar
 import threading
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated, Literal
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from langgraph.types import Command
 from pydantic import BaseModel, Field, HttpUrl
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
-from . import publisher
+from . import keys, publisher
 from .agents import brand, editor
 from .db import (Approval, BrandKit, BrandSample, Campaign, ChannelConnection, ContentItem, Run, Session, Step,
                  Workspace, init_db)
-from .graph import build_graph, open_pool, rewrite_item
+from .graph import build_graph, open_pool, over_budget, rewrite_item
 from .llm import embed
 
-S = {}  # app singletons: tenant, graph, pool
+S = {}  # app singletons: graph, pool
+TENANT: ContextVar[str] = ContextVar("tenant")  # set per request from the API key; unset = fail closed
 # Items drafted at once. One local GPU serialises requests anyway; more just queues inside Ollama.
 CONCURRENCY = int(os.getenv("PRODUCE_CONCURRENCY", "1"))
+MAX_RERUNS = 3  # rejections per checkpoint per run; after that a human approves, trims or starts over
+MAX_REWRITES = 3  # human-requested rewrites per post; after that a human edits it
 POLL_SECONDS = int(os.getenv("PUBLISH_POLL_SECONDS", "30"))  # 0 = no poller (tests call publish_due directly)
 PUBLISH_AT = time(9, 0, tzinfo=timezone.utc)  # ponytail: one posting time for every client; per-workspace timezone later
 
@@ -33,7 +38,7 @@ def poll(stop: threading.Event):
 
 @asynccontextmanager
 async def lifespan(app):
-    S["tenant"] = init_db()  # ponytail: single demo tenant until auth lands (Phase 4)
+    init_db()
     S["pool"] = open_pool()
     S["graph"] = build_graph(S["pool"])
     # ponytail: assumes one API process; anything still "publishing" at boot was cut off mid-send
@@ -50,6 +55,17 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Content Factory API", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def authenticate(request: Request, call_next):
+    """Every /api route except health needs `Authorization: Bearer <agency key>`; the key decides the tenant."""
+    if request.url.path.startswith("/api/") and request.url.path != "/api/health":
+        tenant = keys.tenant_for(request.headers.get("authorization", "").removeprefix("Bearer ").strip())
+        if not tenant:
+            return JSONResponse({"detail": "missing or unknown API key"}, status_code=401)
+        TENANT.set(tenant)
+    return await call_next(request)
 
 
 # ---------- schemas ----------
@@ -111,7 +127,7 @@ def owned(s, model, id_, lock=False):
     """Fetch a row of this tenant or 404 (the one tenant check every route goes through).
     lock=True holds the row (SELECT ... FOR UPDATE) until commit, so the publisher cannot claim it mid-change."""
     row = s.get(model, id_, with_for_update=lock)
-    if not row or row.tenant_id != S["tenant"]:
+    if not row or row.tenant_id != TENANT.get():
         raise HTTPException(404, f"{model.__name__.lower()} not found")
     return row
 
@@ -149,7 +165,7 @@ def health():
 def list_workspaces():
     with Session() as s:
         rows = s.execute(select(Workspace, BrandKit).join(BrandKit, BrandKit.workspace_id == Workspace.id)
-                         .where(Workspace.tenant_id == S["tenant"]).order_by(Workspace.created_at.desc()))
+                         .where(Workspace.tenant_id == TENANT.get()).order_by(Workspace.created_at.desc()))
         return [{"id": w.id, "name": w.name, "url": w.url, "brand_kit": kit_dict(k)} for w, k in rows]
 
 
@@ -163,13 +179,13 @@ def create_workspace(body: NewWorkspace):
     except Exception as e:
         raise HTTPException(502, f"brand kit extraction failed: {type(e).__name__}: {e}")
     with Session() as s:
-        ws = Workspace(tenant_id=S["tenant"], name=body.name, url=url)
+        ws = Workspace(tenant_id=TENANT.get(), name=body.name, url=url)
         s.add(ws)
         s.flush()
-        kit = BrandKit(tenant_id=S["tenant"], workspace_id=ws.id, voice=draft.voice, audience=draft.audience,
+        kit = BrandKit(tenant_id=TENANT.get(), workspace_id=ws.id, voice=draft.voice, audience=draft.audience,
                        rules=draft.model_dump(exclude={"voice", "audience"}))
         s.add(kit)
-        s.add_all(BrandSample(tenant_id=S["tenant"], workspace_id=ws.id, body=t, embedding=v)
+        s.add_all(BrandSample(tenant_id=TENANT.get(), workspace_id=ws.id, body=t, embedding=v)
                   for t, v in zip(body.samples, vectors))
         s.commit()
         return {"id": ws.id, "name": ws.name, "url": url, "brand_kit": kit_dict(kit)}
@@ -203,7 +219,7 @@ def save_connection(ws_id: str, channel: Literal["blog", "linkedin", "email"], b
         conn = s.scalar(select(ChannelConnection).where(ChannelConnection.workspace_id == ws_id,
                                                         ChannelConnection.channel == channel))
         if not conn:
-            conn = ChannelConnection(tenant_id=S["tenant"], workspace_id=ws_id, channel=channel)
+            conn = ChannelConnection(tenant_id=TENANT.get(), workspace_id=ws_id, channel=channel)
             s.add(conn)
         conn.token_encrypted = publisher.seal(str(body.url), body.token)
         s.commit()
@@ -251,6 +267,12 @@ def act_on_item(item_id: str, a: ItemAction, bg: BackgroundTasks):
         elif a.action == "reject":
             item.status, item.scheduled_at = "rejected", None
         else:
+            done = s.scalar(select(func.count()).select_from(Approval).where(
+                Approval.content_item_id == item.id, Approval.detail["action"].as_string() == "rewrite"))
+            if done >= MAX_REWRITES:
+                raise HTTPException(409, f"already rewritten {done} times; edit it by hand instead")
+            if why := over_budget(item.run_id):
+                raise HTTPException(429, why)
             item.status = "draft"  # agents are on it; the queue shows "writing..."
         s.add(Approval(tenant_id=item.tenant_id, run_id=item.run_id, content_item_id=item.id, checkpoint="item",
                        approved=a.action == "approve", note=a.note,
@@ -265,7 +287,7 @@ def act_on_item(item_id: str, a: ItemAction, bg: BackgroundTasks):
 @app.get("/api/runs")
 def list_runs():
     with Session() as s:
-        runs = s.scalars(select(Run).where(Run.tenant_id == S["tenant"]).order_by(Run.created_at.desc()).limit(20))
+        runs = s.scalars(select(Run).where(Run.tenant_id == TENANT.get()).order_by(Run.created_at.desc()).limit(20))
         return [{"id": r.id, "status": r.status, "created_at": r.created_at} for r in runs]
 
 
@@ -276,14 +298,16 @@ def start_run(body: NewRun, bg: BackgroundTasks):
         kit = s.scalar(select(BrandKit).where(BrandKit.workspace_id == body.workspace_id))
         if not kit.confirmed_at:
             raise HTTPException(409, "confirm the brand kit before starting a run")
+        if why := over_budget(ws_id=body.workspace_id):
+            raise HTTPException(429, why)
         brief = body.brief.model_dump(mode="json")
-        camp = Campaign(tenant_id=S["tenant"], workspace_id=body.workspace_id, brief=brief)
+        camp = Campaign(tenant_id=TENANT.get(), workspace_id=body.workspace_id, brief=brief)
         s.add(camp)
         s.flush()
-        run = Run(tenant_id=S["tenant"], campaign_id=camp.id)
+        run = Run(tenant_id=TENANT.get(), campaign_id=camp.id)
         s.add(run)
         s.commit()
-    bg.add_task(advance, run.id, {"run_id": run.id, "tenant_id": S["tenant"], "workspace_id": body.workspace_id,
+    bg.add_task(advance, run.id, {"run_id": run.id, "tenant_id": TENANT.get(), "workspace_id": body.workspace_id,
                                   "brief": brief, "brand_kit": kit_dict(kit)})
     return {"id": run.id, "status": run.status}
 
@@ -321,6 +345,14 @@ def resume_run(run_id: str, d: Decision, bg: BackgroundTasks):
         if run.status != "waiting":
             raise HTTPException(409, f"run is {run.status}, not waiting")
         checkpoint = S["graph"].get_state(cfg(run_id)).tasks[0].interrupts[0].value["checkpoint"]
+        if not d.approved:
+            rejected = s.scalar(select(func.count()).select_from(Approval).where(
+                Approval.run_id == run_id, Approval.checkpoint == checkpoint, Approval.approved.is_(False)))
+            if rejected >= MAX_RERUNS:
+                raise HTTPException(409, f"{checkpoint} was already re-run {rejected} times; approve (untick what "
+                                         "you don't want) or start a new run with a sharper brief")
+            if why := over_budget(run_id):
+                raise HTTPException(429, why)
         s.add(Approval(tenant_id=run.tenant_id, run_id=run_id, checkpoint=checkpoint, approved=d.approved,
                        note=d.note, detail={"rejected_ids": d.rejected_ids}))
         run.status = "running"

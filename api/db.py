@@ -24,6 +24,7 @@ class Agency(Base):  # the tenant
     __tablename__ = "agencies"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
     name: Mapped[str]
+    api_key_hash: Mapped[str | None] = mapped_column(String(64), unique=True)  # sha256 of the key, see api/keys.py
 
 
 class Tenanted:
@@ -130,6 +131,7 @@ def init_db() -> str:
     with engine.begin() as c:  # create_all never alters existing tables; columns added after Phase 2
         c.execute(text("ALTER TABLE content_items ADD COLUMN IF NOT EXISTS history JSON DEFAULT '[]'"))
         c.execute(text("ALTER TABLE content_items ADD COLUMN IF NOT EXISTS publish_error TEXT"))
+        c.execute(text("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS api_key_hash VARCHAR(64) UNIQUE"))
     with Session() as s:
         agency = s.scalar(select(Agency).where(Agency.name == "Demo Agency"))
         if not agency:

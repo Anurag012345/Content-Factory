@@ -16,9 +16,9 @@ os.environ["TOKEN_KEY"] = "kJ0tH1nM3zq0d8x5P2Wm7cVbN4rT6yUiO9pAsDfGhJk="  # test
 
 from datetime import datetime, timezone  # noqa: E402
 
-from api import graph, main, publisher  # noqa: E402
+from api import graph, keys, main, publisher  # noqa: E402
 from api.agents import brand, editor, research, strategist, writer  # noqa: E402
-from api.db import Base, engine  # noqa: E402
+from api.db import Base, engine, init_db  # noqa: E402
 from api.llm import Usage  # noqa: E402
 
 # The test database is disposable: rebuild it so schema changes never need a migration here.
@@ -26,6 +26,13 @@ Base.metadata.drop_all(engine)
 with engine.begin() as _c:
     for _t in ("checkpoints", "checkpoint_blobs", "checkpoint_writes", "checkpoint_migrations"):
         _c.exec_driver_sql(f"DROP TABLE IF EXISTS {_t}")
+init_db()
+AUTH = {"Authorization": f"Bearer {keys.issue('Demo Agency')[1]}"}
+OTHER = {"Authorization": f"Bearer {keys.issue('Other Agency')[1]}"}
+
+
+def client(headers=AUTH):
+    return TestClient(main.app, headers=headers)
 
 BRIEF = {"niche": "real estate", "goals": "more seller leads", "channels": ["blog", "linkedin"], "start_date": "2027-01-04"}
 CLAIMS = [{"id": 1, "kind": "trend", "text": "Staged homes sell 10 days faster", "source_url": "https://a.test", "source_title": "A"},
@@ -73,14 +80,14 @@ def make_workspace(c, confirm=True):
 
 
 def test_unconfirmed_brand_kit_blocks_run():
-    with TestClient(main.app) as c:
+    with client() as c:
         ws = make_workspace(c, confirm=False)
         assert c.post("/api/runs", json={"workspace_id": ws, "brief": BRIEF}).status_code == 409
         assert c.post("/api/runs", json={"workspace_id": "nope", "brief": BRIEF}).status_code == 404
 
 
 def test_full_flow_with_restart():
-    with TestClient(main.app) as c:  # background tasks run before the response returns
+    with client() as c:  # background tasks run before the response returns
         ws = make_workspace(c)
         run_id = c.post("/api/runs", json={"workspace_id": ws, "brief": BRIEF}).json()["id"]
         r = c.get(f"/api/runs/{run_id}").json()
@@ -99,7 +106,7 @@ def test_full_flow_with_restart():
         r = c.get(f"/api/runs/{run_id}").json()
         assert r["pending"][0]["calendar"][0]["title"] == "Post 1 v2"
 
-    with TestClient(main.app) as c:  # "restart": new pool, new graph, state only in Postgres
+    with client() as c:  # "restart": new pool, new graph, state only in Postgres
         assert c.post(f"/api/runs/{run_id}/resume", json={"approved": True, "rejected_ids": [3]}).status_code == 200
         r = c.get(f"/api/runs/{run_id}").json()
         assert r["status"] == "done" and r["error"] is None
@@ -197,7 +204,7 @@ def test_approval_queue_and_publisher(monkeypatch):
         return type("R", (), {"raise_for_status": lambda self: None})()
     monkeypatch.setattr(publisher.httpx, "post", fake_post)
 
-    with TestClient(main.app) as c:
+    with client() as c:
         ws = make_workspace(c)
         run_id = c.post("/api/runs", json={"workspace_id": ws, "brief": BRIEF}).json()["id"]
         c.post(f"/api/runs/{run_id}/resume", json={"approved": True})
@@ -240,3 +247,66 @@ def test_approval_queue_and_publisher(monkeypatch):
         item = c.get(f"/api/runs/{run_id}").json()["items"][1]
         assert item["status"] == "failed" and "broken.test" not in item["publish_error"]
         assert publisher.publish_due(datetime(2027, 2, 1, tzinfo=timezone.utc)) == 0 and len(sent) == 2
+
+
+def test_tenants_are_isolated():
+    with client() as a, client(OTHER) as b, client({}) as anon:
+        ws = make_workspace(a)
+        run_id = a.post("/api/runs", json={"workspace_id": ws, "brief": BRIEF}).json()["id"]
+        a.post(f"/api/runs/{run_id}/resume", json={"approved": True})
+        a.post(f"/api/runs/{run_id}/resume", json={"approved": True})
+        item_id = a.get(f"/api/runs/{run_id}").json()["items"][0]["id"]
+
+        assert anon.get("/api/workspaces").status_code == 401
+        assert client({"Authorization": "Bearer nope"}).get("/api/runs").status_code == 401
+        assert anon.get("/api/health").status_code == 200
+
+        # the other agency sees none of it and can change none of it
+        assert ws not in b.get("/api/workspaces").text and run_id not in b.get("/api/runs").text
+        assert b.get(f"/api/runs/{run_id}").status_code == 404
+        assert b.post(f"/api/runs/{run_id}/resume", json={"approved": True}).status_code == 404
+        assert b.put(f"/api/workspaces/{ws}/brand-kit", json={"voice": "x", "audience": "y"}).status_code == 404
+        assert b.get(f"/api/workspaces/{ws}/connections").status_code == 404
+        assert b.put(f"/api/workspaces/{ws}/connections/blog", json={"url": "https://evil.test"}).status_code == 404
+        assert b.post(f"/api/items/{item_id}", json={"action": "reject"}).status_code == 404
+        assert b.post("/api/runs", json={"workspace_id": ws, "brief": BRIEF}).status_code == 404
+        assert a.get(f"/api/runs/{run_id}").json()["items"][0]["status"] == "in_review"  # untouched
+
+
+def test_calibrate_report():
+    from api.evals import calibrate
+    pairs = [(5.0, 4.0)] * 30 + [(4.0, 4.0)] * 18 + [(5.0, 3.0)] * 2  # mean gap 0.68, 48/50 agree on pass/fail
+    ok, line = calibrate.report(pairs)
+    assert ok and "50 drafts" in line and "agreement 96%" in line and "higher" in line
+    assert not calibrate.report(pairs[:10])[0]  # too few
+
+
+def test_spend_caps_and_retry_ceilings(monkeypatch):
+    with client() as c:
+        ws = make_workspace(c)
+        # research may be re-run 3 times; the 4th rejection is refused
+        run_id = c.post("/api/runs", json={"workspace_id": ws, "brief": BRIEF}).json()["id"]
+        for _ in range(3):
+            assert c.post(f"/api/runs/{run_id}/resume", json={"approved": False, "note": "again"}).status_code == 200
+        assert c.post(f"/api/runs/{run_id}/resume", json={"approved": False}).status_code == 409
+
+        # a human may ask for 3 rewrites of a post, then edits it by hand
+        c.post(f"/api/runs/{run_id}/resume", json={"approved": True})
+        c.post(f"/api/runs/{run_id}/resume", json={"approved": True})
+        item_id = c.get(f"/api/runs/{run_id}").json()["items"][0]["id"]
+        for _ in range(3):
+            assert c.post(f"/api/items/{item_id}", json={"action": "rewrite"}).status_code == 200
+        assert c.post(f"/api/items/{item_id}", json={"action": "rewrite"}).status_code == 409
+
+        # a run stops when its token cap is reached, with the reason recorded
+        monkeypatch.setattr(graph, "RUN_TOKENS", 10)  # research uses 10 tokens, so the strategist is refused
+        run2 = c.post("/api/runs", json={"workspace_id": ws, "brief": BRIEF}).json()["id"]
+        with pytest.raises(graph.OverBudget):  # TestClient re-raises background-task errors; the API only logs them
+            c.post(f"/api/runs/{run2}/resume", json={"approved": True})
+        r = c.get(f"/api/runs/{run2}").json()
+        assert r["status"] == "failed" and "run token cap reached" in r["error"]
+
+        # the client's monthly cap blocks new runs before they start
+        monkeypatch.setattr(graph, "MONTH_USD", 0.01)  # research costs $0.01 per call in the fakes
+        r = c.post("/api/runs", json={"workspace_id": ws, "brief": BRIEF})
+        assert r.status_code == 429 and "monthly cost cap" in r.json()["detail"]

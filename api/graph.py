@@ -2,9 +2,10 @@
 research -> checkpoint 1 (human) -> strategist -> checkpoint 2 (human) -> prepare -> produce_item x N (parallel)
 Rejecting at a checkpoint re-runs the agent before it with the reviewer's note."""
 import operator
+import os
 import time
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Annotated, TypedDict
 
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -12,12 +13,12 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send, interrupt
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from .agents import editor, production, writer
 from .agents import research as research_agent
 from .agents import strategist as strategist_agent
-from .db import DB_URL, BrandSample, ContentItem, Session, Step
+from .db import DB_URL, BrandSample, Campaign, ContentItem, Run, Session, Step
 from .llm import Usage, embed
 
 
@@ -43,9 +44,44 @@ def log_step(state, agent, output, usage: Usage, latency_ms: int, prompt_version
         s.commit()
 
 
+# Spend caps. Tokens matter on the local model (time, GPU); dollars matter on Claude. Checked before every agent call.
+RUN_TOKENS = int(os.getenv("RUN_TOKEN_CAP", "300000"))  # a 16-post run used about 31k
+RUN_USD = float(os.getenv("RUN_COST_CAP_USD", "10"))
+MONTH_TOKENS = int(os.getenv("WORKSPACE_MONTHLY_TOKEN_CAP", "3000000"))
+MONTH_USD = float(os.getenv("WORKSPACE_MONTHLY_COST_CAP_USD", "100"))
+
+
+class OverBudget(RuntimeError):
+    pass
+
+
+def over_budget(run_id: str | None = None, ws_id: str | None = None) -> str | None:
+    """Why this run (or a new run for ws_id) may not spend more, or None. Covers the run and its workspace's spend
+    this calendar month."""
+    with Session() as s:
+        ws_id = ws_id or s.scalar(select(Campaign.workspace_id).join(Run, Run.campaign_id == Campaign.id)
+                                  .where(Run.id == run_id))
+        spent = select(func.coalesce(func.sum(Step.tokens), 0), func.coalesce(func.sum(Step.cost_usd), 0))
+        run_tok, run_usd = s.execute(spent.where(Step.run_id == run_id)).one()
+        month = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        ws_tok, ws_usd = s.execute(spent.join(Run, Run.id == Step.run_id).join(Campaign, Campaign.id == Run.campaign_id)
+                                   .where(Campaign.workspace_id == ws_id, Step.created_at >= month)).one()
+    for used, cap, what in [(run_tok, RUN_TOKENS, "run token"), (run_usd, RUN_USD, "run cost"),
+                            (ws_tok, MONTH_TOKENS, "client's monthly token"), (ws_usd, MONTH_USD, "client's monthly cost")]:
+        if used >= cap:
+            return f"{what} cap reached ({used:g} of {cap:g})"
+    return None
+
+
+def guard(run_id: str):
+    if why := over_budget(run_id):
+        raise OverBudget(why)
+
+
 def logged(agent, fn, prompt_version="v0"):
     """Wrap an agent node `fn(state) -> (update, Usage)` so every call is stored as a Step row."""
     def node(state: RunState):
+        guard(state["run_id"])
         t = time.perf_counter()
         out, usage = fn(state)
         log_step(state, agent, out, usage, int((time.perf_counter() - t) * 1000), prompt_version,
@@ -110,6 +146,7 @@ def item_id(run_id: str, slot_id: int) -> str:
 
 def produce_item(p: dict):
     item, iid = p["item"], item_id(p["run_id"], p["item"]["slot_id"])
+    guard(p["run_id"])
     with Session() as s:
         s.merge(ContentItem(id=iid, tenant_id=p["tenant_id"], run_id=p["run_id"], slot_id=item["slot_id"],
                             publish_on=date.fromisoformat(item["date"]), channel=item["channel"], title=item["title"],
