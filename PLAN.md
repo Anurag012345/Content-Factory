@@ -48,10 +48,10 @@ docker-compose.yml   postgres(pgvector) + api + web
 - **Gate:** 5 seed briefs produce research with ≥ 95% claims cited.
 
 ### Phase 2 — Strategist + Writer/Editor loop (weeks 4–5)
-- Strategist → 30-day calendar JSON → Calendar view (month grid, status per item) → **Checkpoint 2**.
-- Writer drafts all items in parallel (`Send`), retrieving similar brand samples.
-- Editor scores on the 5-point rubric (voice, facts, clarity, CTA, policy) + banned-word/uncited-number checks. Score < 4 → rewrite, max 2 rounds, then hand to human.
-- **Gate:** first-draft rubric avg ≥ 4/5 on the seed briefs; cost per item measured.
+- Code lays out the calendar slots (dates × channels from posts-per-month); the Strategist fills each slot with topic, angle, keyword and the claim ids it draws on. Code validates slots and ids. → **Checkpoint 2** (list grouped by date; month grid with drag-to-reschedule moves to Phase 3).
+- Writer drafts each item via `Send` fan-out (concurrency 1 by default: one local GPU), with the 3 most similar brand samples (local `nomic-embed-text`, embedded in one batch per run).
+- Editor scores on the 5-point rubric (voice, facts, clarity, CTA, policy); code checks banned words, figures not in the facts, and length, and fails a draft regardless of score. Score < 4 or a failed check → rewrite, max 2 rounds, then hand to human.
+- **Gate:** first-draft rubric avg ≥ 4/5 **and** ≥ 80% of first drafts pass the code checks, on synthetic fixed research for the 5 seed briefs; tokens and seconds per item measured. The rubric is self-scored by the same 8B model, so it is uncalibrated until Phase 4's human-scored set; spot-check the saved drafts.
 
 ### Phase 3 — Approval queue + Publisher (week 6)
 - Approval queue: draft beside score, inline edit, approve/reject/rewrite, version history, audit log.

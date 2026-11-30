@@ -41,22 +41,41 @@ def parse(schema: type[T], system: str, prompt: str, model: str = STRONG, effort
     return _parse_ollama(schema, system, prompt, model)
 
 
+MAX_OUTPUT = int(os.getenv("OLLAMA_MAX_OUTPUT", "4096"))  # longest real output (900-word blog) is ~1.5k
+
+
 def _parse_ollama(schema, system, prompt, model):
     r = httpx.post(f"{OLLAMA_URL}/api/chat", timeout=600, json={
         "model": model,
         "stream": False,
         "think": False,  # qwen3 thinking costs minutes on this GPU; the schema does the structuring
         "format": schema.model_json_schema(),  # Ollama constrains decoding to this JSON schema
-        "options": {"num_ctx": NUM_CTX, "temperature": 0},
+        "options": {"num_ctx": NUM_CTX, "temperature": 0, "num_predict": MAX_OUTPUT},
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
     })
     r.raise_for_status()
     d = r.json()
     # Ollama silently drops the start of a prompt that does not fit; fail loudly instead
+    if d.get("done_reason") == "length" and d.get("eval_count", 0) >= MAX_OUTPUT:
+        raise RuntimeError(f"model output hit the {MAX_OUTPUT}-token cap (likely a repetition loop)")
     if d.get("prompt_eval_count", 0) + d.get("eval_count", 0) >= NUM_CTX or d.get("done_reason") == "length":
         raise RuntimeError(f"prompt plus output exceed the {NUM_CTX}-token context; raise OLLAMA_NUM_CTX or shorten the input")
     usage = Usage(tokens=d.get("prompt_eval_count", 0) + d.get("eval_count", 0))
     return schema.model_validate_json(d["message"]["content"]), usage
+
+
+EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")  # 768 dims; local for both providers
+
+
+def embed(texts: list[str], kind: str) -> list[list[float]]:
+    """Embed texts in one call. kind = "document" (stored samples) or "query" (what to search for);
+    nomic-embed-text expects that task prefix."""
+    if not texts:
+        return []
+    r = httpx.post(f"{OLLAMA_URL}/api/embed", timeout=300,
+                   json={"model": EMBED_MODEL, "input": [f"search_{kind}: {t}" for t in texts]})
+    r.raise_for_status()
+    return r.json()["embeddings"]
 
 
 @cache

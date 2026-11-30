@@ -8,3 +8,4 @@ web/next-env.d.ts
 .env
 *.tsbuildinfo
 .pgdata.log
+api/evals/out/

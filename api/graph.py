@@ -1,26 +1,46 @@
-"""Run flow: research -> checkpoint 1 (human) -> plan. Strategist is still a stub until Phase 2."""
+"""Run flow:
+research -> checkpoint 1 (human) -> strategist -> checkpoint 2 (human) -> prepare -> produce_item x N (parallel)
+Rejecting at a checkpoint re-runs the agent before it with the reviewer's note."""
+import operator
 import time
-from typing import TypedDict
+import uuid
+from datetime import date
+from typing import Annotated, TypedDict
 
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import interrupt
+from langgraph.types import Send, interrupt
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
+from sqlalchemy import select
 
+from .agents import production
 from .agents import research as research_agent
-from .db import DB_URL, Session, Step
-from .llm import Usage
+from .agents import strategist as strategist_agent
+from .db import DB_URL, BrandSample, ContentItem, Session, Step
+from .llm import Usage, embed
 
 
 class RunState(TypedDict, total=False):
     run_id: str
     tenant_id: str
-    brief: dict  # {niche, goals, channels, competitors}
+    workspace_id: str
+    brief: dict  # {niche, goals, channels, competitors, start_date, frequency}
     brand_kit: dict
     research: dict
-    approval: dict  # {approved, note, rejected_ids}
+    research_review: dict  # {approved, note, rejected_ids}
     calendar: list
+    calendar_review: dict
+    production: list  # one payload per item for produce_item
+    produced: Annotated[list, operator.add]  # parallel produce_item branches append here
+
+
+def log_step(state, agent, output, usage: Usage, latency_ms: int, prompt_version="v0", input=None):
+    with Session() as s:
+        s.add(Step(tenant_id=state["tenant_id"], run_id=state["run_id"], agent=agent, input=input or {},
+                   output=output, tokens=usage.tokens, cost_usd=usage.cost_usd, prompt_version=prompt_version,
+                   latency_ms=latency_ms))
+        s.commit()
 
 
 def logged(agent, fn, prompt_version="v0"):
@@ -28,52 +48,111 @@ def logged(agent, fn, prompt_version="v0"):
     def node(state: RunState):
         t = time.perf_counter()
         out, usage = fn(state)
-        with Session() as s:
-            s.add(Step(tenant_id=state["tenant_id"], run_id=state["run_id"], agent=agent,
-                       input={"brief": state.get("brief"), "note": state.get("approval", {}).get("note")},
-                       output=out, tokens=usage.tokens, cost_usd=usage.cost_usd, prompt_version=prompt_version,
-                       latency_ms=int((time.perf_counter() - t) * 1000)))
-            s.commit()
+        log_step(state, agent, out, usage, int((time.perf_counter() - t) * 1000), prompt_version,
+                 input={"brief": state.get("brief")})
         return out
+    return node
+
+
+def review_checkpoint(name: str, key: str, ids_key: str):
+    """Human checkpoint: pause with state[key]; on approval drop the items the reviewer unticked."""
+    def node(state: RunState):
+        payload = state[key]
+        d = interrupt({"checkpoint": name, key: payload})
+        update = {f"{name}_review": d}
+        if d.get("approved"):
+            rejected = set(d.get("rejected_ids", []))
+            if key == "research":
+                update[key] = {**payload, "claims": [c for c in payload["claims"] if c["id"] not in rejected]}
+            else:
+                update[key] = [x for x in payload if x[ids_key] not in rejected]
+        return update
     return node
 
 
 def research(state: RunState):
     brief = dict(state["brief"])
-    if note := state.get("approval", {}).get("note"):  # re-run after a rejection
+    if note := state.get("research_review", {}).get("note"):  # re-run after a rejection
         brief["goals"] += f" (reviewer feedback on the previous research: {note})"
     out, usage = research_agent.run(brief, state.get("brand_kit", {}))
     return {"research": out}, usage
 
 
-def checkpoint_research(state: RunState):
-    # Pauses the run; the API resumes it with {"approved": bool, "note": str, "rejected_ids": [int]}
-    d = interrupt({"checkpoint": "research", "research": state["research"]})
-    if not d.get("approved"):
-        return {"approval": d}
-    rejected = set(d.get("rejected_ids", []))
-    kept = [c for c in state["research"]["claims"] if c["id"] not in rejected]
-    return {"approval": d, "research": {**state["research"], "claims": kept}}
+def strategist(state: RunState):
+    note = state.get("calendar_review", {}).get("note", "")
+    items, usage = strategist_agent.run(state["brief"], state["brand_kit"], state["research"]["claims"], note)
+    return {"calendar": items}, usage
 
 
-def plan(state: RunState):
-    # ponytail: stub calendar from accepted claims; real Strategist agent lands in Phase 2
-    topics = [c for c in state["research"]["claims"] if c["kind"] != "keyword"]
-    channels = state["brief"]["channels"]
-    cal = [{"day": 1 + i * 3, "channel": channels[i % len(channels)], "topic": c["text"]} for i, c in enumerate(topics)]
-    return {"calendar": cal}, Usage()
+def prepare(state: RunState):
+    """Gather what each Writer call needs. All query embeddings go in one batch so Ollama swaps models once."""
+    claims = {c["id"]: c for c in state["research"]["claims"] if c["kind"] != "keyword"}
+    vectors = embed([f'{i["topic"]}. {i["angle"]}' for i in state["calendar"]], "query")
+    payloads = []
+    with Session() as s:
+        for item, v in zip(state["calendar"], vectors):
+            samples = s.scalars(select(BrandSample.body)
+                                .where(BrandSample.workspace_id == state["workspace_id"],
+                                       BrandSample.tenant_id == state["tenant_id"],
+                                       BrandSample.embedding.is_not(None))
+                                .order_by(BrandSample.embedding.cosine_distance(v)).limit(3)).all()
+            facts = [claims[i] for i in item["claim_ids"] if i in claims] or list(claims.values())[:5]
+            payloads.append({"run_id": state["run_id"], "tenant_id": state["tenant_id"], "item": item,
+                             "kit": state["brand_kit"], "facts": facts, "samples": samples,
+                             "goals": state["brief"]["goals"]})
+    return {"production": payloads}
+
+
+def item_id(run_id: str, slot_id: int) -> str:
+    """Deterministic, so a retried branch updates its row instead of adding a second one."""
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"{run_id}/{slot_id}").hex
+
+
+def produce_item(p: dict):
+    item, iid = p["item"], item_id(p["run_id"], p["item"]["slot_id"])
+    with Session() as s:
+        s.merge(ContentItem(id=iid, tenant_id=p["tenant_id"], run_id=p["run_id"], slot_id=item["slot_id"],
+                            publish_on=date.fromisoformat(item["date"]), channel=item["channel"], title=item["title"],
+                            plan={k: item[k] for k in ("topic", "angle", "keyword", "claim_ids")}, status="draft"))
+        s.commit()
+
+    def on_round(draft, rev, rnd, first):
+        with Session() as s:
+            row = s.get(ContentItem, iid)
+            row.title, row.body, row.score, row.version = draft.title, draft.body, rev["score"], rnd
+            row.editor = {**rev, "first": first, "rounds": rnd}
+            s.commit()
+
+    out = production.produce(item, p["kit"], p["facts"], p["samples"], p["goals"],
+                             log=lambda *a: log_step(p, *a), on_round=on_round)
+    with Session() as s:
+        s.get(ContentItem, iid).status = "in_review"  # passed or not, a human looks next (Phase 3 queue)
+        s.commit()
+    return {"produced": [{"slot_id": item["slot_id"], "item_id": iid, "score": out["review"]["score"],
+                          "passed": out["review"]["passed"], "rounds": out["rounds"]}]}
+
+
+def fan_out(state: RunState):
+    return [Send("produce_item", p) for p in state["production"]] or END
 
 
 def build_graph(pool: ConnectionPool):
     g = StateGraph(RunState)
     g.add_node("research", logged("research", research, research_agent.PROMPT_VERSION))
-    g.add_node("checkpoint_research", checkpoint_research)
-    g.add_node("plan", logged("strategist", plan))
+    g.add_node("checkpoint_research", review_checkpoint("research", "research", "id"))
+    g.add_node("strategist", logged("strategist", strategist, strategist_agent.PROMPT_VERSION))
+    g.add_node("checkpoint_calendar", review_checkpoint("calendar", "calendar", "slot_id"))
+    g.add_node("prepare", prepare)
+    g.add_node("produce_item", produce_item)
     g.add_edge(START, "research")
     g.add_edge("research", "checkpoint_research")
-    # rejected -> re-run research with the reviewer's note
-    g.add_conditional_edges("checkpoint_research", lambda s: "plan" if s["approval"].get("approved") else "research")
-    g.add_edge("plan", END)
+    g.add_conditional_edges("checkpoint_research",
+                            lambda s: "strategist" if s["research_review"].get("approved") else "research")
+    g.add_edge("strategist", "checkpoint_calendar")
+    g.add_conditional_edges("checkpoint_calendar",
+                            lambda s: "prepare" if s["calendar_review"].get("approved") else "strategist")
+    g.add_conditional_edges("prepare", fan_out, ["produce_item", END])
+    g.add_edge("produce_item", END)
     saver = PostgresSaver(pool)
     saver.setup()
     return g.compile(checkpointer=saver)

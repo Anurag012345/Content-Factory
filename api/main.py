@@ -1,5 +1,7 @@
+import os
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from typing import Annotated, Literal
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from langgraph.types import Command
@@ -7,10 +9,13 @@ from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy import select
 
 from .agents import brand
-from .db import Approval, BrandKit, BrandSample, Campaign, Run, Session, Step, Workspace, init_db
+from .db import Approval, BrandKit, BrandSample, Campaign, ContentItem, Run, Session, Step, Workspace, init_db
 from .graph import build_graph, open_pool
+from .llm import embed
 
 S = {}  # app singletons: tenant, graph, pool
+# Items drafted at once. One local GPU serialises requests anyway; more just queues inside Ollama.
+CONCURRENCY = int(os.getenv("PRODUCE_CONCURRENCY", "1"))
 
 
 @asynccontextmanager
@@ -45,8 +50,10 @@ class BrandKitIn(BaseModel):
 class Brief(BaseModel):
     niche: str = Field(min_length=1)
     goals: str = Field(min_length=1)
-    channels: list[str] = Field(default=["blog", "linkedin", "email"], min_length=1)
+    channels: list[Literal["blog", "linkedin", "email"]] = Field(default=["blog", "linkedin", "email"], min_length=1)
     competitors: list[str] = Field(default=[], max_length=5)
+    start_date: date = Field(default_factory=lambda: date.today() + timedelta(days=1))
+    frequency: dict[str, Annotated[int, Field(ge=1, le=30)]] = {}  # posts per month per channel; defaults in strategist
 
 
 class NewRun(BaseModel):
@@ -84,7 +91,7 @@ def advance(run_id: str, payload):
     # ponytail: in-process background task; a crash mid-step leaves status=running. Move to a worker queue in Phase 4.
     status, error = "failed", None
     try:
-        S["graph"].invoke(payload, cfg(run_id))
+        S["graph"].invoke(payload, {**cfg(run_id), "max_concurrency": CONCURRENCY})
         status = "waiting" if S["graph"].get_state(cfg(run_id)).next else "done"
     except Exception as e:
         error = f"{type(e).__name__}: {e}"[:2000]
@@ -117,6 +124,7 @@ def create_workspace(body: NewWorkspace):
     url = str(body.url) if body.url else ""
     try:
         draft, _ = brand.extract(url, body.samples)
+        vectors = embed(body.samples, "document")  # the Writer retrieves similar samples later
     except Exception as e:
         raise HTTPException(502, f"brand kit extraction failed: {type(e).__name__}: {e}")
     with Session() as s:
@@ -126,7 +134,8 @@ def create_workspace(body: NewWorkspace):
         kit = BrandKit(tenant_id=S["tenant"], workspace_id=ws.id, voice=draft.voice, audience=draft.audience,
                        rules=draft.model_dump(exclude={"voice", "audience"}))
         s.add(kit)
-        s.add_all(BrandSample(tenant_id=S["tenant"], workspace_id=ws.id, body=t) for t in body.samples)
+        s.add_all(BrandSample(tenant_id=S["tenant"], workspace_id=ws.id, body=t, embedding=v)
+                  for t, v in zip(body.samples, vectors))
         s.commit()
         return {"id": ws.id, "name": ws.name, "url": url, "brand_kit": kit_dict(kit)}
 
@@ -158,14 +167,15 @@ def start_run(body: NewRun, bg: BackgroundTasks):
         kit = s.scalar(select(BrandKit).where(BrandKit.workspace_id == body.workspace_id))
         if not kit.confirmed_at:
             raise HTTPException(409, "confirm the brand kit before starting a run")
-        camp = Campaign(tenant_id=S["tenant"], workspace_id=body.workspace_id, brief=body.brief.model_dump())
+        brief = body.brief.model_dump(mode="json")
+        camp = Campaign(tenant_id=S["tenant"], workspace_id=body.workspace_id, brief=brief)
         s.add(camp)
         s.flush()
         run = Run(tenant_id=S["tenant"], campaign_id=camp.id)
         s.add(run)
         s.commit()
-    bg.add_task(advance, run.id, {"run_id": run.id, "tenant_id": S["tenant"],
-                                  "brief": body.brief.model_dump(), "brand_kit": kit_dict(kit)})
+    bg.add_task(advance, run.id, {"run_id": run.id, "tenant_id": S["tenant"], "workspace_id": body.workspace_id,
+                                  "brief": brief, "brand_kit": kit_dict(kit)})
     return {"id": run.id, "status": run.status}
 
 
@@ -176,10 +186,17 @@ def read_run(run_id: str):
         steps = s.scalars(select(Step).where(Step.run_id == run_id).order_by(Step.created_at))
         steps = [{"agent": st.agent, "latency_ms": st.latency_ms, "tokens": st.tokens, "cost_usd": st.cost_usd,
                   "prompt_version": st.prompt_version, "at": st.created_at} for st in steps]
+        items = [{"id": i.id, "slot_id": i.slot_id, "date": i.publish_on, "channel": i.channel, "title": i.title,
+                  "plan": i.plan, "status": i.status, "body": i.body, "score": i.score, "version": i.version,
+                  "editor": i.editor}
+                 for i in s.scalars(select(ContentItem).where(ContentItem.run_id == run_id)
+                                    .order_by(ContentItem.publish_on, ContentItem.slot_id))]
     snap = S["graph"].get_state(cfg(run_id))
     pending = [i.value for t in snap.tasks for i in t.interrupts]
-    return {"id": run.id, "status": run.status, "error": run.error, "pending": pending,
-            "state": snap.values, "steps": steps, "cost_usd": sum(st["cost_usd"] for st in steps)}
+    state = {k: v for k, v in snap.values.items() if k != "production"}  # per-item payloads are large and internal
+    return {"id": run.id, "status": run.status, "error": run.error, "pending": pending, "state": state,
+            "items": items, "steps": steps, "cost_usd": sum(st["cost_usd"] for st in steps),
+            "tokens": sum(st["tokens"] for st in steps)}
 
 
 @app.post("/api/runs/{run_id}/resume")

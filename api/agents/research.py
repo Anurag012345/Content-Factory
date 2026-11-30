@@ -1,7 +1,7 @@
 """Research agent: Tavily search -> numbered sources -> Claude writes claims that each cite a source."""
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..llm import STRONG, Usage, parse
 from .web import search
@@ -17,7 +17,7 @@ class Claim(BaseModel):
 
 class ResearchOut(BaseModel):
     summary: str
-    claims: list[Claim]
+    claims: list[Claim] = Field(max_length=20)  # bounded: an open list let the 8B model loop until the context filled
 
 
 SYSTEM = """You are the Research agent for a marketing agency. You get a client brief and numbered web sources.

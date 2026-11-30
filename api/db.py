@@ -1,9 +1,9 @@
 import os
-from datetime import datetime
+from datetime import date, datetime
 from uuid import uuid4
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, func, select, text
+from sqlalchemy import JSON, Date, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, func, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 # Plain postgresql:// URI (psycopg/LangGraph style). Default = `python -m api.devdb start`.
@@ -52,8 +52,7 @@ class BrandSample(Tenanted, Base):
     __tablename__ = "brand_samples"
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
     body: Mapped[str] = mapped_column(Text)
-    # ponytail: switch to 768 dims for nomic-embed-text when Phase 2 starts embedding
-    embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(768))  # nomic-embed-text
 
 
 class ChannelConnection(Tenanted, Base):
@@ -91,11 +90,16 @@ class Step(Tenanted, Base):
 class ContentItem(Tenanted, Base):
     __tablename__ = "content_items"
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), index=True)
+    slot_id: Mapped[int] = mapped_column(Integer, default=0)
+    publish_on: Mapped[date | None] = mapped_column("date", Date)
     channel: Mapped[str]
+    title: Mapped[str] = mapped_column(Text, default="")
+    plan: Mapped[dict] = mapped_column(JSON, default=dict)  # topic, angle, keyword, claim_ids from the Strategist
     status: Mapped[str] = mapped_column(default="draft")  # draft | in_review | approved | scheduled | published
     body: Mapped[str] = mapped_column(Text, default="")
     score: Mapped[float | None]
     version: Mapped[int] = mapped_column(Integer, default=1)
+    editor: Mapped[dict] = mapped_column(JSON, default=dict)  # latest review, first-draft review, flags, passed
     scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

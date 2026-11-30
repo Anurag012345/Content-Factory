@@ -1,0 +1,91 @@
+{
+  "_note": "SYNTHETIC research claims and brand kits for the Phase 2 writing gate. Not real sources or statistics; they only give the Writer fixed facts so drafts are comparable across prompt versions.",
+  "fixtures": [
+    {
+      "name": "Austin real estate agency",
+      "brief": {"niche": "residential real estate in Austin, Texas", "goals": "generate more seller listing leads",
+                "channels": ["blog", "linkedin", "email"], "start_date": "2027-01-04", "frequency": {"blog": 1, "linkedin": 1, "email": 1}},
+      "brand_kit": {"voice": "Warm, plain-spoken and local. Short sentences, no jargon.", "audience": "Austin homeowners thinking about selling in the next 12 months",
+                    "topics": ["pricing", "staging", "market updates"], "banned_words": ["cheap", "guarantee"],
+                    "dos": ["Explain market terms in plain English", "Offer a free home valuation"], "donts": ["Promise a sale price or timeline"]},
+      "samples": ["Thinking of selling this spring? Our Austin team handles pricing, staging and paperwork so you don't have to. Book a free home valuation.",
+                  "Market update: inventory is up across Travis County. Here's what that means for your asking price, in plain English."],
+      "claims": [
+        {"id": 1, "kind": "trend", "text": "Months of housing inventory in Austin rose to 4.1 in 2026."},
+        {"id": 2, "kind": "trend", "text": "Staged homes in Austin sold about 10 days faster than unstaged homes in a survey of 300 agents."},
+        {"id": 3, "kind": "competitor_theme", "text": "Competing brokerages publish monthly neighbourhood price guides."},
+        {"id": 4, "kind": "competitor_theme", "text": "Competitors post short video market updates on LinkedIn every week."},
+        {"id": 5, "kind": "keyword", "text": "Austin home value estimate"},
+        {"id": 6, "kind": "keyword", "text": "sell my house fast Austin"}
+      ]
+    },
+    {
+      "name": "B2B SaaS for HR teams",
+      "brief": {"niche": "HR onboarding software for mid-size companies", "goals": "increase free-trial sign-ups",
+                "channels": ["blog", "linkedin"], "start_date": "2027-01-04", "frequency": {"blog": 1, "linkedin": 1}},
+      "brand_kit": {"voice": "Confident, practical and friendly. Speaks to busy HR leads as peers.", "audience": "HR managers and people-ops leads at 50 to 500 person companies",
+                    "topics": ["onboarding", "employee experience", "HR automation"], "banned_words": ["revolutionary", "synergy"],
+                    "dos": ["Give one practical tip per post", "Mention the 14-day free trial"], "donts": ["Disparage competitors by name"]},
+      "samples": ["New hire starts Monday? Here's a 5-step checklist your managers will actually use. Try it free for 14 days.",
+                  "Onboarding is not paperwork. It's the first impression of your culture. Here's how to make week one count."],
+      "claims": [
+        {"id": 1, "kind": "trend", "text": "Companies with a structured onboarding programme report 50% higher new-hire retention after one year."},
+        {"id": 2, "kind": "trend", "text": "HR teams spend about 6 hours per new hire on onboarding paperwork."},
+        {"id": 3, "kind": "competitor_theme", "text": "Competitors publish onboarding checklist templates as lead magnets."},
+        {"id": 4, "kind": "keyword", "text": "employee onboarding checklist"},
+        {"id": 5, "kind": "keyword", "text": "onboarding software for small business"}
+      ]
+    },
+    {
+      "name": "DTC skincare brand",
+      "brief": {"niche": "fragrance-free skincare for sensitive skin", "goals": "grow the email list and repeat purchases",
+                "channels": ["blog", "email"], "start_date": "2027-01-04", "frequency": {"blog": 1, "email": 1}},
+      "brand_kit": {"voice": "Calm, reassuring and science-literate without being clinical.", "audience": "Women aged 25 to 40 who want simple, fragrance-free skincare",
+                    "topics": ["sensitive skin", "routines", "ingredients"], "banned_words": ["miracle", "cure", "anti-aging"],
+                    "dos": ["Recommend patch testing", "Keep routines to three steps or fewer"], "donts": ["Make medical claims"]},
+      "samples": ["Three steps, zero fragrance. Our simplest routine for skin that reacts to everything.",
+                  "Why fragrance-free? Because 'gentle' shouldn't need a disclaimer. Here's what we leave out, and why."],
+      "claims": [
+        {"id": 1, "kind": "trend", "text": "Searches for fragrance-free skincare grew 35% year over year in 2026."},
+        {"id": 2, "kind": "trend", "text": "Shoppers increasingly prefer routines with three products or fewer."},
+        {"id": 3, "kind": "competitor_theme", "text": "Competitors run ingredient-explainer email series."},
+        {"id": 4, "kind": "keyword", "text": "fragrance free moisturizer for sensitive skin"},
+        {"id": 5, "kind": "keyword", "text": "simple skincare routine"}
+      ]
+    },
+    {
+      "name": "Local dental clinic",
+      "brief": {"niche": "family dental clinic", "goals": "more new-patient bookings for check-ups",
+                "channels": ["blog", "email"], "start_date": "2027-01-04", "frequency": {"blog": 1, "email": 1}},
+      "brand_kit": {"voice": "Gentle, reassuring and family-friendly.", "audience": "Parents within 10 miles of the clinic booking for themselves and their children",
+                    "topics": ["check-ups", "kids' dental care", "prevention"], "banned_words": ["painless", "guarantee"],
+                    "dos": ["Mention online booking", "Keep advice general, not diagnostic"], "donts": ["Give medical diagnoses"]},
+      "samples": ["Back-to-school check-ups are open! Book online in two minutes and bring the whole family.",
+                  "Nervous about the dentist? So are lots of our patients. Here's what a first visit with us looks like."],
+      "claims": [
+        {"id": 1, "kind": "trend", "text": "Dental associations recommend a check-up every 6 months for most children."},
+        {"id": 2, "kind": "trend", "text": "Parents increasingly book appointments online outside office hours."},
+        {"id": 3, "kind": "competitor_theme", "text": "Nearby clinics publish first-visit guides for nervous patients."},
+        {"id": 4, "kind": "keyword", "text": "family dentist near me"},
+        {"id": 5, "kind": "keyword", "text": "kids dental check up"}
+      ]
+    },
+    {
+      "name": "Accounting firm for startups",
+      "brief": {"niche": "outsourced accounting and tax for startups", "goals": "book more discovery calls",
+                "channels": ["blog", "linkedin", "email"], "start_date": "2027-01-04", "frequency": {"blog": 1, "linkedin": 1, "email": 1}},
+      "brand_kit": {"voice": "Clear, direct and founder-friendly. Explains finance without condescension.", "audience": "Founders of seed to Series A startups in the US",
+                    "topics": ["bookkeeping", "taxes", "fundraising readiness"], "banned_words": ["cheap", "hassle-free"],
+                    "dos": ["Use concrete examples", "Invite readers to book a 20-minute discovery call"], "donts": ["Give individual tax advice"]},
+      "samples": ["Raising a seed round? Investors will ask for clean books. Here's the 3-document checklist we give every founder.",
+                  "Your first tax season as a startup doesn't have to be a fire drill. Book a 20-minute call and we'll map it out."],
+      "claims": [
+        {"id": 1, "kind": "trend", "text": "Investors in due diligence most often request monthly financial statements and a cap table."},
+        {"id": 2, "kind": "trend", "text": "Startups that close their books monthly prepare for fundraising about 3 weeks faster."},
+        {"id": 3, "kind": "competitor_theme", "text": "Competitors publish fundraising-readiness checklists."},
+        {"id": 4, "kind": "keyword", "text": "startup bookkeeping services"},
+        {"id": 5, "kind": "keyword", "text": "startup tax deadlines"}
+      ]
+    }
+  ]
+}
