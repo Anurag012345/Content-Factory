@@ -1,21 +1,29 @@
-"""One place for Claude calls: model choice, structured output, refusal fallback, cost."""
+"""One place for LLM calls: provider, model choice, structured output, cost.
+
+LLM_PROVIDER=ollama (default): local model via Ollama, free.
+LLM_PROVIDER=anthropic: Claude via the Anthropic API (needs ANTHROPIC_API_KEY).
+"""
+import os
 from functools import cache
 from typing import TypeVar
 
-import anthropic
+import httpx
 from pydantic import BaseModel
 
 T = TypeVar("T", bound=BaseModel)
 
+PROVIDER = os.getenv("LLM_PROVIDER", "ollama")
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:8b")
+NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "16384"))  # 16k fits fully on an 8 GB GPU with qwen3:8b
+
 # Design doc: strong model for reasoning/writing, cheaper model for extraction.
-STRONG = "claude-opus-5-5"
-CHEAP = "claude-haiku-5-5"
-PRICE = {STRONG: (4.00, 20.00), CHEAP: (0.10, 0.50)}  # USD per 1M input / output tokens
-
-
-@cache
-def client() -> anthropic.Anthropic:
-    return anthropic.Anthropic()  # reads ANTHROPIC_API_KEY (or an `ant auth login` profile)
+# ponytail: one local model for both roles; split when a second local model earns its VRAM
+if PROVIDER == "anthropic":
+    STRONG, CHEAP = "claude-opus-5-5", "claude-haiku-5-5"
+else:
+    STRONG = CHEAP = OLLAMA_MODEL
+PRICE = {"claude-opus-5-5": (4.00, 20.00), "claude-haiku-5-5": (0.10, 0.50)}  # USD per 1M input / output tokens
 
 
 class Usage(BaseModel):
@@ -28,10 +36,41 @@ class Usage(BaseModel):
 
 def parse(schema: type[T], system: str, prompt: str, model: str = STRONG, effort: str = "medium") -> tuple[T, Usage]:
     """Structured call: returns a validated `schema` instance plus token/cost usage."""
+    if PROVIDER == "anthropic":
+        return _parse_claude(schema, system, prompt, model, effort)
+    return _parse_ollama(schema, system, prompt, model)
+
+
+def _parse_ollama(schema, system, prompt, model):
+    r = httpx.post(f"{OLLAMA_URL}/api/chat", timeout=600, json={
+        "model": model,
+        "stream": False,
+        "think": False,  # qwen3 thinking costs minutes on this GPU; the schema does the structuring
+        "format": schema.model_json_schema(),  # Ollama constrains decoding to this JSON schema
+        "options": {"num_ctx": NUM_CTX, "temperature": 0},
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+    })
+    r.raise_for_status()
+    d = r.json()
+    # Ollama silently drops the start of a prompt that does not fit; fail loudly instead
+    if d.get("prompt_eval_count", 0) + d.get("eval_count", 0) >= NUM_CTX or d.get("done_reason") == "length":
+        raise RuntimeError(f"prompt plus output exceed the {NUM_CTX}-token context; raise OLLAMA_NUM_CTX or shorten the input")
+    usage = Usage(tokens=d.get("prompt_eval_count", 0) + d.get("eval_count", 0))
+    return schema.model_validate_json(d["message"]["content"]), usage
+
+
+@cache
+def _claude():
+    import anthropic
+
+    return anthropic.Anthropic()  # reads ANTHROPIC_API_KEY (or an `ant auth login` profile)
+
+
+def _parse_claude(schema, system, prompt, model, effort):
     extra = {}
-    if model == STRONG:  # server-side refusal fallback (not available on Haiku)
+    if model == "claude-opus-5-5":  # server-side refusal fallback (not available on Haiku)
         extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
-    r = client().beta.messages.parse(
+    r = _claude().beta.messages.parse(
         model=model,
         max_tokens=16000,
         system=system,

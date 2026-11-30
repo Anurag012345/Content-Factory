@@ -83,3 +83,23 @@ def test_research_citation_mapping(monkeypatch):
     res, _ = research.run(BRIEF, {})
     assert [c["source_url"] for c in res["claims"]] == ["https://x.test", None, None]
     assert res["citation_rate"] == pytest.approx(1 / 3)
+
+
+def test_ollama_parse(monkeypatch):
+    """Schema-validated output, token usage, and a loud error when the prompt overflows the context."""
+    from api import llm
+
+    class R:
+        def __init__(self, d): self.d = d
+        def raise_for_status(self): pass
+        def json(self): return self.d
+
+    ok = {"message": {"content": '{"summary": "s", "claims": []}'}, "prompt_eval_count": 100, "eval_count": 20, "done_reason": "stop"}
+    monkeypatch.setattr(llm.httpx, "post", lambda *a, **k: R(ok))
+    out, usage = llm._parse_ollama(research.ResearchOut, "sys", "prompt", "m")
+    assert out.summary == "s" and usage.tokens == 120 and usage.cost_usd == 0
+
+    full = {**ok, "prompt_eval_count": llm.NUM_CTX}
+    monkeypatch.setattr(llm.httpx, "post", lambda *a, **k: R(full))
+    with pytest.raises(RuntimeError, match="context"):
+        llm._parse_ollama(research.ResearchOut, "sys", "prompt", "m")

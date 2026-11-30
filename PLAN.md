@@ -15,7 +15,7 @@ Goal: one client goes from brief → approved, scheduled 30-day calendar (blog, 
 | Designer agent generates images | Text-only image briefs | after the pilot gate |
 | LinkedIn + CMS + email | **Email (Resend) or WordPress only**; copy-to-clipboard export as fallback | LinkedIn API access is approved (apply in week 1) |
 
-Models: `claude-sonnet-5-5` for Writer/Editor/Strategist, `claude-haiku-5-5` for extraction, classification, brand-kit parsing.
+Models: local `qwen3:8b` via Ollama for every agent (free, runs on the RTX 4060), with Claude available via `LLM_PROVIDER=anthropic` for quality comparisons. Embeddings: local `nomic-embed-text` (768 dims) in Phase 2.
 
 ## Repo layout
 
@@ -42,7 +42,7 @@ docker-compose.yml   postgres(pgvector) + api + web
 
 ### Phase 1 — Brand kit + Research (weeks 2–3)
 - Workspace onboarding: URL + sample posts → Haiku extracts draft brand kit → user edits/confirms.
-- Store sample posts. (Embedding them moved to Phase 2, where the Writer first reads them; it needs an embedding provider picked, e.g. Voyage.)
+- Store sample posts. (Embedding them moved to Phase 2, where the Writer first reads them; use local `nomic-embed-text`, 768 dims.)
 - Research agent: web search + page fetch → structured JSON (`claims[]` each with `source_url`). Fetched pages are treated as data; this agent has no publish tools.
 - Research view with accept/reject per item → **Checkpoint 1**.
 - **Gate:** 5 seed briefs produce research with ≥ 95% claims cited.

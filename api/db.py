@@ -52,7 +52,7 @@ class BrandSample(Tenanted, Base):
     __tablename__ = "brand_samples"
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
     body: Mapped[str] = mapped_column(Text)
-    # ponytail: 1024 dims assumes a Voyage-style embedding model; change when the model is picked
+    # ponytail: switch to 768 dims for nomic-embed-text when Phase 2 starts embedding
     embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
 
 
