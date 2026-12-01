@@ -1,0 +1,50 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    @apply bg-zinc-50 text-zinc-900 font-sans;
+  }
+  ::selection {
+    @apply bg-accent-100 text-zinc-900;
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-accent-500/40 ring-offset-2 ring-offset-zinc-50;
+  }
+}
+
+@layer components {
+  .input {
+    @apply w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm text-zinc-900 shadow-[inset_0_1px_0_rgba(24,24,27,0.02)]
+      placeholder:text-zinc-400 transition-colors duration-200 hover:border-zinc-300 focus:border-accent-500 focus:outline-none focus:ring-4 focus:ring-accent-500/10
+      disabled:cursor-not-allowed disabled:bg-zinc-50 disabled:text-zinc-500;
+  }
+  .panel {
+    @apply rounded-3xl border border-zinc-200/70 bg-white shadow-soft;
+  }
+  .eyebrow {
+    @apply font-mono text-[11px] uppercase tracking-[0.14em] text-zinc-500;
+  }
+}
+
+/* Paper grain on a fixed layer, so it never repaints while scrolling. */
+.grain::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.025;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
