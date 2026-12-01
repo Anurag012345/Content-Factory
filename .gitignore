@@ -11,3 +11,5 @@ web/next-env.d.ts
 .pgdata.log
 api/evals/out/
 .token_key
+.venv-demo/
+demo/build/
