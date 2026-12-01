@@ -1,4 +1,5 @@
 import os
+from collections import defaultdict
 from contextvars import ContextVar
 import threading
 from contextlib import asynccontextmanager
@@ -290,11 +291,30 @@ def pilot_metrics(days: int = 30):
     return metrics.report(TENANT.get(), max(1, min(days, 365)))
 
 
+@app.get("/api/dashboard")
+def dashboard(days: int = 30):
+    """Activity for this agency: run and post counts, a daily series, agent load, editor scores, upcoming posts."""
+    return metrics.dashboard(TENANT.get(), max(1, min(days, 365)))
+
+
 @app.get("/api/runs")
 def list_runs():
     with Session() as s:
-        runs = s.scalars(select(Run).where(Run.tenant_id == TENANT.get()).order_by(Run.created_at.desc()).limit(20))
-        return [{"id": r.id, "status": r.status, "created_at": r.created_at} for r in runs]
+        runs = s.execute(select(Run, Campaign.brief, Workspace.name).join(Campaign, Campaign.id == Run.campaign_id)
+                         .join(Workspace, Workspace.id == Campaign.workspace_id)
+                         .where(Run.tenant_id == TENANT.get()).order_by(Run.created_at.desc()).limit(50)).all()
+        ids = [r.id for r, _, _ in runs]
+        posts = defaultdict(lambda: defaultdict(int))
+        for rid, st, n in s.execute(select(ContentItem.run_id, ContentItem.status, func.count())
+                                    .where(ContentItem.run_id.in_(ids)).group_by(ContentItem.run_id, ContentItem.status)):
+            posts[rid][st] = n
+        cost = dict(s.execute(select(Step.run_id, func.sum(Step.cost_usd)).where(Step.run_id.in_(ids))
+                              .group_by(Step.run_id)).all())
+        return [{"id": r.id, "status": r.status, "created_at": r.created_at, "client": client,
+                 "niche": brief.get("niche", ""), "channels": brief.get("channels", []),
+                 "posts": sum(posts[r.id].values()), "to_review": posts[r.id]["in_review"],
+                 "approved": sum(posts[r.id][k] for k in metrics.APPROVED), "cost_usd": round(cost.get(r.id) or 0, 4)}
+                for r, brief, client in runs]
 
 
 @app.post("/api/runs")
@@ -322,6 +342,8 @@ def start_run(body: NewRun, bg: BackgroundTasks):
 def read_run(run_id: str):
     with Session() as s:
         run = owned(s, Run, run_id)
+        camp = s.get(Campaign, run.campaign_id)
+        client = s.get(Workspace, camp.workspace_id).name
         steps = s.scalars(select(Step).where(Step.run_id == run_id).order_by(Step.created_at))
         steps = [{"agent": st.agent, "latency_ms": st.latency_ms, "tokens": st.tokens, "cost_usd": st.cost_usd,
                   "prompt_version": st.prompt_version, "at": st.created_at} for st in steps]
@@ -340,6 +362,7 @@ def read_run(run_id: str):
     pending = [i.value for t in snap.tasks for i in t.interrupts]
     state = {k: v for k, v in snap.values.items() if k != "production"}  # per-item payloads are large and internal
     return {"id": run.id, "status": run.status, "error": run.error, "pending": pending, "state": state,
+            "created_at": run.created_at, "client": client, "brief": camp.brief,
             "items": items, "steps": steps, "cost_usd": sum(st["cost_usd"] for st in steps),
             "tokens": sum(st["tokens"] for st in steps), "latency_ms": sum(st["latency_ms"] for st in steps)}
 

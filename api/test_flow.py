@@ -264,6 +264,8 @@ def test_tenants_are_isolated():
         # the other agency sees none of it and can change none of it
         assert ws not in b.get("/api/workspaces").text and run_id not in b.get("/api/runs").text
         assert b.get(f"/api/runs/{run_id}").status_code == 404
+        assert b.get("/api/dashboard").json()["runs"] == {"running": 0, "waiting": 0, "done": 0, "failed": 0}
+        assert a.get("/api/dashboard").json()["items"]["in_review"] >= 1
         assert b.post(f"/api/runs/{run_id}/resume", json={"approved": True}).status_code == 404
         assert b.put(f"/api/workspaces/{ws}/brand-kit", json={"voice": "x", "audience": "y"}).status_code == 404
         assert b.get(f"/api/workspaces/{ws}/connections").status_code == 404

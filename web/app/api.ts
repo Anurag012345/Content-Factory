@@ -20,3 +20,17 @@ export type BrandKit = {
 export type Workspace = { id: string; name: string; url: string; brand_kit: BrandKit };
 
 export const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
+
+export type Dashboard = {
+  days: number;
+  runs: Record<"running" | "waiting" | "done" | "failed", number>;
+  items: Record<string, number>;
+  channels: Record<string, Record<string, number>>;
+  daily: { date: string; runs: number; posts: number; approved: number; rejected: number; tokens: number; cost_usd: number }[];
+  agents: { agent: string; steps: number; avg_ms: number; total_ms: number; tokens: number; cost_usd: number }[];
+  scores: { first: number[]; final: number[]; rubric: Record<string, number>; avg_rounds: number | null };
+  upcoming: { id: string; run_id: string; title: string; channel: string; client: string; scheduled_at: string }[];
+  totals: { tokens: number; cost_usd: number; agent_ms: number };
+};
+export type RunRow = { id: string; status: string; created_at: string; client: string; niche: string; channels: string[];
+  posts: number; to_review: number; approved: number; cost_usd: number };

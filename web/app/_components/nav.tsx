@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { ChartLineUp, Kanban, UsersThree } from "@phosphor-icons/react";
+import { ChartLineUp, Kanban, SquaresFour, UsersThree } from "@phosphor-icons/react";
 import { cx } from "./ui";
 
 const LINKS = [
+  { href: "/dashboard", label: "Dashboard", icon: SquaresFour },
   { href: "/", label: "Runs", icon: Kanban },
   { href: "/workspaces", label: "Clients", icon: UsersThree },
   { href: "/metrics", label: "Metrics", icon: ChartLineUp },
@@ -27,7 +28,7 @@ function Mark() {
 
 export function Nav() {
   const path = usePathname();
-  const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
+  const active = (href: string) => (href === "/" ? path === "/" || path.startsWith("/runs") : path.startsWith(href));
   return (
     <aside className="sticky top-0 z-20 border-b border-zinc-200/70 bg-zinc-50/85 backdrop-blur-md md:h-[100dvh] md:w-60 md:shrink-0 md:border-b-0 md:border-r">
       <div className="flex items-center gap-6 px-4 py-3 md:h-full md:flex-col md:items-stretch md:gap-8 md:px-5 md:py-6">
@@ -35,10 +36,10 @@ export function Nav() {
           <Mark />
           <span className="hidden text-[15px] font-semibold tracking-tight sm:inline">Content Factory</span>
         </Link>
-        <nav className="flex gap-1 md:flex-col">
+        <nav className="-my-1 flex min-w-0 gap-1 overflow-x-auto py-1 md:my-0 md:flex-col md:overflow-visible md:py-0">
           {LINKS.map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href}
-              className={cx("relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors",
+              className={cx("relative flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors",
                 active(href) ? "text-zinc-950" : "text-zinc-500 hover:text-zinc-900")}>
               {active(href) && (
                 <motion.span layoutId="nav-marker" className="absolute inset-0 rounded-xl border border-zinc-200/80 bg-white shadow-soft"
