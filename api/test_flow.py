@@ -1,6 +1,7 @@
 """Offline tests: Tavily and the LLM are replaced with fakes. Run: .venv/Scripts/python -m pytest api -q"""
 import os
 
+import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
@@ -141,6 +142,53 @@ def test_editor_checks():
     assert editor.checks(plural, "blog", kit, []) == ['Remove "guarantees" (banned word) and rephrase that sentence.']
     assert writer.numbers("women in their 20s and 30's, the 1990s, $1,200, 3.5%, 45 days.") == {"1200", "3.5", "45"}
     assert editor.checks(writer.Draft(title="t", body="too short"), "linkedin", {}, [])[0].startswith("Too short")
+
+
+def test_default_risky_claims_and_spelled_figures():
+    pad = " ".join(["ok"] * 450)
+    # risky claims are banned for every client, even with no banned words set; one flag per word
+    d = writer.Draft(title="t", body=pad + " A risk-free, #1 cure. We guarantee it.")
+    got = editor.checks(d, "blog", {}, [])
+    assert [f.split('"')[1] for f in got] == ["guarantee", "risk-free", "cure", "#1"]
+    # ...unless the client's own facts or samples use the word
+    assert editor.checks(writer.Draft(title="t", body=pad + " Our money-back guarantee applies."), "blog", {},
+                         [{"text": "We offer a money-back guarantee."}]) == []
+    # a client who bans "guarantee" gets a single flag, not two
+    assert len(editor.checks(d, "blog", {"banned_words": ["guarantee"]}, [])) == 4
+    # spelled-out figures count like digits: >= 10 or any percentage; small bare numbers are ignored
+    assert writer.numbers("ten percent of teams, five percent, twenty-five days, two hundred clients, "
+                          "one tip, three ways, 5 percent, 12 per cent") == {"10", "5", "25", "200", "12"}
+    flags = editor.checks(writer.Draft(title="t", body=pad + " Twenty-five days later."), "blog", {}, [])
+    assert len(flags) == 1 and "25" in flags[0]
+    assert editor.checks(writer.Draft(title="t", body=pad + " Twenty-five days later."), "blog", {},
+                         [{"text": "Results in 25 days."}]) == []
+
+
+def test_private_urls_are_blocked(monkeypatch):
+    from .agents import web
+    for bad in ["http://127.0.0.1/x", "http://localhost:8000/", "http://169.254.169.254/latest/meta-data",
+                "http://10.0.0.5/hook", "ftp://example.com/x", "file:///etc/passwd"]:
+        with pytest.raises(ValueError):
+            web.check_public_url(bad)
+    web.check_public_url("https://8.8.8.8/hook")  # public address
+    web.check_public_url("https://does-not-resolve.test/hook")  # unresolvable: the request itself will fail
+    # a public page that redirects to the metadata address is refused on the second hop
+    calls = []
+
+    def fake_get(url, **kw):
+        calls.append(url)
+        return httpx.Response(302, headers={"location": "http://169.254.169.254/"}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(web.httpx, "get", fake_get)
+    with pytest.raises(ValueError):
+        web.fetch_text("https://8.8.8.8/")
+    assert calls == ["https://8.8.8.8/"]
+    # saving a webhook that points inside the network is a 400, and the publisher refuses one too
+    with client() as c:
+        ws = make_workspace(c)
+        r = c.put(f"/api/workspaces/{ws}/connections/blog", json={"url": "http://127.0.0.1:9/hook"})
+        assert r.status_code == 400 and "private" in r.json()["detail"]
+        assert c.get(f"/api/workspaces/{ws}/connections").json() == []
 
 
 def test_strategist_slots_and_validation(monkeypatch):

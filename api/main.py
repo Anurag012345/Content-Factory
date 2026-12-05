@@ -14,6 +14,7 @@ from sqlalchemy import func, select, update
 
 from . import keys, metrics, publisher
 from .agents import brand, editor
+from .agents.web import check_public_url
 from .db import (Approval, BrandKit, BrandSample, Campaign, ChannelConnection, ContentItem, Run, Session, Step,
                  Workspace, init_db)
 from .graph import build_graph, open_pool, over_budget, rewrite_item
@@ -217,6 +218,10 @@ def list_connections(ws_id: str):
 def save_connection(ws_id: str, channel: Literal["blog", "linkedin", "email"], body: Connection):
     with Session() as s:
         owned(s, Workspace, ws_id)
+        try:
+            check_public_url(str(body.url))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
         conn = s.scalar(select(ChannelConnection).where(ChannelConnection.workspace_id == ws_id,
                                                         ChannelConnection.channel == channel))
         if not conn:

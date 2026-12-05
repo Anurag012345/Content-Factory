@@ -4,9 +4,9 @@ import re
 from pydantic import BaseModel, Field
 
 from ..llm import STRONG, Usage, parse
-from .writer import CHANNELS, Draft, allowed_figures, kit_block, numbers
+from .writer import CHANNELS, Draft, allowed_figures, banned_words, kit_block, numbers, word_re
 
-PROMPT_VERSION = "editor-v2"
+PROMPT_VERSION = "editor-v3"
 PASS_SCORE = 4.0
 
 Score = Field(ge=1, le=5)
@@ -37,10 +37,9 @@ def phrase(text: str, figure: str) -> str:
 def checks(draft: Draft, channel: str, kit: dict, facts: list[dict], samples: list[str] = ()) -> list[str]:
     """Deterministic checks. Each returned string is a failure the writer must fix, worded as an instruction."""
     text = f"{draft.title}\n{draft.body}"
-    # prefix match ("guarantee" also catches "guarantees"); quote the form actually used so the writer can find it
-    found = [m.group(0) for w in kit.get("banned_words", []) if w.strip()
-             for m in [re.search(rf"\b{re.escape(w.strip())}\w*", text, re.I)] if m]
-    flags = [f'Remove "{f}" (banned word) and rephrase that sentence.' for f in found]
+    # the client's banned words plus the default risky claims; quote the form actually used so the writer can find it
+    found = [m.group(0) for w in banned_words(kit, facts, samples) for m in [word_re(w).search(text)] if m]
+    flags = [f'Remove "{f}" (banned word) and rephrase that sentence.' for f in dict.fromkeys(found)]
     # Figures may come from the facts, the brand kit (e.g. "14-day free trial") or the client's own samples.
     # ponytail: string match on figures; misses "ten percent" style and unit conversions
     allowed = allowed_figures(kit, facts, samples)
@@ -57,7 +56,7 @@ def checks(draft: Draft, channel: str, kit: dict, facts: list[dict], samples: li
 
 def review(draft: Draft, item: dict, kit: dict, facts: list[dict], goals: str,
            samples: list[str] = ()) -> tuple[dict, Usage]:
-    prompt = (kit_block(kit) + "\n\n" + "".join(f'<fact id="{f["id"]}">{f["text"]}</fact>\n' for f in facts)
+    prompt = (kit_block(kit, banned_words(kit, facts, samples)) + "\n\n" + "".join(f'<fact id="{f["id"]}">{f["text"]}</fact>\n' for f in facts)
               + f"\nClient goals: {goals}\nChannel: {item['channel']}\n\n<draft>\n{draft.title}\n\n{draft.body}\n</draft>")
     r, usage = parse(Review, SYSTEM, prompt, model=STRONG)
     scores = r.model_dump(exclude={"notes"})

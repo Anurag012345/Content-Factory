@@ -9,6 +9,7 @@ import httpx
 from cryptography.fernet import Fernet
 from sqlalchemy import select, update
 
+from .agents.web import check_public_url
 from .db import Campaign, ChannelConnection, ContentItem, Run, Session
 
 KEY_FILE = pathlib.Path(__file__).resolve().parent.parent / ".token_key"
@@ -51,6 +52,7 @@ def publish(item_id: str) -> bool:
                 raise RuntimeError(f"no {item.channel} connection for this client")
             cred = json.loads(fernet().decrypt(conn.token_encrypted.encode()))
             url = cred["url"]
+            check_public_url(url)  # re-checked here: DNS may have changed since the URL was saved
             headers = {"Authorization": f"Bearer {cred['token']}"} if cred["token"] else {}
             r = httpx.post(url, headers=headers, timeout=30, json={
                 "channel": item.channel, "title": item.title, "body": item.body, "date": str(item.publish_on),
