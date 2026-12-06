@@ -14,3 +14,4 @@ api/evals/out/
 .venv-demo/
 demo/build/
 demo/
+.claude/
