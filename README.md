@@ -31,6 +31,53 @@ Runs live in LangGraph with a Postgres checkpointer, so a run paused at a checkp
 - **Guardrails:** risky claims ("guarantee", "risk-free", "cure", ...) are banned for every client unless the client's own facts or samples use the word. Figures not backed by the facts are flagged, including spelled-out ones ("ten percent").
 - **SSRF block:** webhook URLs and fetched pages that resolve to private or local addresses are refused on save, on publish and on every redirect hop. `ALLOW_PRIVATE_URLS=1` turns this off for local testing.
 
+## Architecture
+
+```
+ Browser
+    │  http://localhost:3000
+    ▼
+ Next.js web app (web/)                    pages: Runs, Dashboard, Clients, Metrics
+    │  /api/* proxied; middleware.ts adds "Authorization: Bearer <agency key>" on the server
+    ▼
+ FastAPI (api/main.py) ── auth middleware: key ► tenant, fails closed ── every route checks tenant_id
+    │                  │
+    │ start / resume   │ background thread: publish poller (every 30 s)
+    ▼                  ▼
+ LangGraph run (api/graph.py)          Publisher (api/publisher.py) ──► client webhooks ──► Zapier / Make / own endpoint
+    research ─► checkpoint 1 (interrupt)
+    ─► strategist ─► checkpoint 2 (interrupt)
+    ─► prepare ─► produce_item × N  (Writer ⇄ Editor loop, fan-out with Send)
+    │                  ▲
+    │ LLM + embeddings │ web search / page fetch (Tavily, SSRF-checked)
+    ▼
+ api/llm.py ─► Ollama qwen3:8b + nomic-embed-text (default)  or  Claude Opus 5.5 / Haiku 5.5
+
+ Postgres 16 + pgvector (one database)
+    app tables: agencies, workspaces, brand_kits, brand_samples (embeddings), channel_connections,
+                campaigns, runs, steps, content_items, approvals
+    LangGraph checkpoint tables: the paused state of every run
+```
+
+- **Web app:** a Next.js front end with no database of its own. It proxies `/api` to FastAPI and holds the agency key server-side, so the key never reaches the browser.
+- **API:** FastAPI owns all state changes. It resolves the tenant from the API key on every request, starts and resumes runs, serves the approval queue, and runs the publish poller as a background thread.
+- **Orchestration:** one LangGraph graph per run. The run's id is the LangGraph thread id. Each checkpoint calls `interrupt()`, which stops the graph and saves its state to Postgres. The API resumes it when a person submits a review, so a paused run survives an API restart. Posts are drafted in parallel with `Send`, with concurrency 1 by default because there is one local GPU.
+- **Agents:** the Research agent, Strategist, Writer and Editor are plain functions that take a Pydantic output schema. The model fills the schema through JSON-schema structured output, and code validates the result. The Editor's checks and the Strategist's calendar slots are code, not prompts.
+- **Models:** `api/llm.py` is the only module that talks to a model. It picks Ollama or Claude from `LLM_PROVIDER`, returns token and cost usage for every call. The graph checks the spend caps against that usage before every agent call. Embeddings always run locally with `nomic-embed-text`, for both providers.
+- **Audit trail:** every agent call is a row in `steps` (agent, prompt version, tokens, cost, latency). Every checkpoint decision and every approve, edit, reject or rewrite is a row in `approvals`. Every content version is kept in the post's history.
+- **Tenancy:** every table has a `tenant_id`, and one helper fetches rows and returns 404 for another tenant's id.
+- **Publishing:** only the publisher reads channel credentials. It claims each due post atomically, so a post is sent at most once, and it POSTs to the client's webhook for that channel.
+
+### Key design choices
+
+| Choice | Why |
+| --- | --- |
+| LangGraph with a Postgres checkpointer | `interrupt()` gives the two human checkpoints, and resuming or re-running one step comes for free |
+| Calendar layout and content checks in code | dates, counts, banned words and figure checks are exact, so they should not depend on a model |
+| Local model by default | free to run, and a single 8 GB GPU is enough. Claude is one environment variable away |
+| Webhook channels | one adapter covers LinkedIn, Mailchimp, WordPress and more through Zapier or Make |
+| Background task and poller instead of Redis and Celery | enough for one user at a time. Add a worker when runs get long or concurrent. See [PLAN.md](PLAN.md) |
+
 ## Results
 
 All numbers below come from files in this repo or from runs described in `PLAN.md`. Nothing here is a projection.
