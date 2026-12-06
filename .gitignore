@@ -13,3 +13,4 @@ api/evals/out/
 .token_key
 .venv-demo/
 demo/build/
+demo/

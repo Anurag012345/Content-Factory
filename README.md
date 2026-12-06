@@ -1,41 +1,112 @@
 # Content Factory
 
-Multi-agent platform that turns a client brief into an approved 30-day content calendar. Build plan: [PLAN.md](PLAN.md).
+A multi-agent platform that turns a client brief into an approved, scheduled 30-day content calendar (blog posts, LinkedIn posts and emails). Agents do the research, planning, writing and editing. People stay in the loop at two checkpoints and in an approval queue, and nothing is published without a human approving it.
 
-**Status: Phase 5 (pilot tooling built; Phase 4 deploy, judge calibration and demo video still open).** A run goes: Research agent (Tavily + LLM, cited claims) → checkpoint 1 (review claims) → Strategist (fills a 30-day calendar whose dates and counts code lays out) → checkpoint 2 (review the calendar) → Writer and Editor per post (draft, score, rewrite up to twice) → approval queue (edit in place, approve, reject, or ask the agents to rewrite; every version and action is kept) → publisher (each approved post goes to the client's webhook for that channel at 09:00 UTC on its date). Brand samples are embedded locally (`nomic-embed-text`) and the most similar ones guide each draft. Runs live in LangGraph with a Postgres checkpointer, so a paused run survives an API restart. Each agency has an API key that decides which rows it can see; runs and clients have spend caps.
+Built with FastAPI, LangGraph, Postgres + pgvector and Next.js. Models run locally through Ollama by default, or through Claude.
+
+## How it works
+
+```
+Brief ─► Research agent ─► Checkpoint 1 ─► Strategist ─► Checkpoint 2 ─► Writer ⇄ Editor ─► Approval queue ─► Publisher
+         (Tavily + LLM,    review the      (30-day        review the       (per post,        edit, approve,      (client's webhook,
+          cited claims)    claims)         calendar)      calendar)        up to 2 rewrites)  reject, rewrite)    09:00 UTC on its date)
+```
+
+| Step | What happens |
+| --- | --- |
+| **Research agent** | Searches the web with Tavily and returns claims, each with a source URL. Fetched pages are treated as data, never as instructions. You accept or reject claims at checkpoint 1. |
+| **Strategist** | Code lays out the calendar slots (dates and channels from posts per month). The LLM fills each slot with a topic, angle, keyword and the claim ids it draws on. Code validates the slots and ids. You review the calendar at checkpoint 2. |
+| **Writer** | Drafts one post per slot in the client's voice, guided by the 3 most similar brand samples (embedded locally with `nomic-embed-text`). It may only use figures from the approved facts. |
+| **Editor** | Scores each draft 1 to 5 on voice, factual support, clarity, CTA and policy. Code checks then fail a draft whatever its score: banned words, figures not found in the facts, and length. A draft below 4 or with a failed check goes back to the Writer, at most 2 rewrites, then a human takes over. |
+| **Approval queue** | Each post can be edited in place (the code checks re-run), approved, rejected, or sent back for a rewrite with a note. Every version and action is kept, and an edit voids an earlier approval. |
+| **Publisher** | Sends each approved post to the client's webhook for its channel at 09:00 UTC on its date, claiming each post atomically so it is sent once. A failed send stays failed until re-approved. |
+
+Runs live in LangGraph with a Postgres checkpointer, so a run paused at a checkpoint survives an API restart.
+
+### Safety and multi-tenancy
+
+- **Tenants:** each agency has an API key (only its hash is stored). The key decides which rows it can see, and every table has a `tenant_id`. A cross-tenant test checks that a second agency gets 404 on every route touching another agency's data.
+- **Spend caps:** a run stops once it passes `RUN_TOKEN_CAP` or `RUN_COST_CAP_USD`. New runs, re-runs and rewrites are refused once a client reaches its monthly cap.
+- **Credentials:** channel webhook URLs and tokens are encrypted (Fernet). Only `api/publisher.py` decrypts them, and they never appear in prompts.
+- **Guardrails:** risky claims ("guarantee", "risk-free", "cure", ...) are banned for every client unless the client's own facts or samples use the word. Figures not backed by the facts are flagged, including spelled-out ones ("ten percent").
+- **SSRF block:** webhook URLs and fetched pages that resolve to private or local addresses are refused on save, on publish and on every redirect hop. `ALLOW_PRIVATE_URLS=1` turns this off for local testing.
+
+## Results
+
+All numbers below come from files in this repo or from runs described in `PLAN.md`. Nothing here is a projection.
+
+### Writing eval (golden set)
+
+Strategist, Writer and Editor on fixed synthetic research for 20 briefs (`api/evals/writing_fixtures.json`, 42 posts, one per channel), run on `qwen3:8b` locally. The raw log is [`api/evals/history.jsonl`](api/evals/history.jsonl), one line per run.
+
+| Run | Prompts (writer / editor) | First-draft score (of 5) | Clean first drafts | Pass after rewrites | Tokens / post | Secs / post | Gate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-11-30 | writer-v5 / editor-v2 | 4.69 | 88% | 95% | 2,345 | 17 | pass |
+| 2026-12-05 | writer-v6 / editor-v3 | 4.65 | 86% | 98% | 2,463 | 17 | pass |
+
+- **Gate:** first drafts average at least 4/5 on the Editor rubric **and** at least 80% of first drafts pass the code checks.
+- **Clean first draft:** passes all code checks (banned words, invented figures, length) without a rewrite.
+- **Pass after rewrites:** share of posts that pass once the Editor's rewrite loop (at most 2 rewrites) has run.
+- **Variance:** even at temperature 0 the local model varies by a post or two between runs, so judge a prompt change on the average of about three runs.
+- **Caveat:** the rubric score is given by the same model that writes, so it is only a hint until calibrated against people (see below). The clean-draft rate comes from code and does not have this problem.
+
+### End-to-end run (Phase 3 gate)
+
+Checked in the browser on 2026-11-30 with fixed research sources instead of Tavily. Gate: brief to scheduled calendar in under 2 h agent time and under 30 min human time.
+
+| Measure | Result |
+| --- | --- |
+| Posts planned / dropped at checkpoint 2 / written | 16 / 4 / 12 |
+| Written posts that passed on the first round | 12 of 12 |
+| Queue outcome | 11 approved (1 of them edited, 1 rewritten on request), 1 rejected |
+| Published straight away / scheduled | 3 / 8 |
+| Agent time | 3.7 min |
+| Human review time | about 3.5 min (a person reading 12 posts properly would take longer) |
+| Tokens for a 16-post run | about 31k |
+
+### Pilot metrics (per client)
+
+The **Metrics** page, `GET /api/metrics` and `python -m api.metrics [days]` (operator view, every agency) report these over a time window (30 days by default). No pilot has run yet, so there is no real-client data to quote. The targets are proposals in [PLAN.md](PLAN.md).
+
+| Metric | Definition | Proposed target |
+| --- | --- | --- |
+| Approval rate | approved posts out of decided posts (approved + rejected). "Approved" means scheduled, publishing, published or failed to publish, since a human approved it either way. | at least 70% |
+| Approved untouched | approved posts with no human edit or rewrite request | at least 30% by week 4 |
+| Edit share | fraction of words a reviewer changed between the agents' last text and the approved text (word-level diff, 0 = untouched), averaged over approved posts | at most 20% |
+| Tokens per post | tokens spent on the run's steps, divided by its posts | tracked, no target |
+| Cost per post | dollars spent on the run's steps, divided by its posts (local models cost $0) | tracked, no target |
+
+The **Dashboard** page adds run and post counts, a daily activity series, load per agent, editor score distribution and upcoming posts (`GET /api/dashboard`).
+
+### Still to do
+
+- **Research gate** (at least 95% of claims cited across the 5 seed briefs in `api/evals/briefs.json`): the runner exists (`python -m api.evals.research_gate`), but no result is recorded in the repo. It calls Tavily (about 20 searches) and the configured model for real.
+- **Judge calibration:** needs at least 50 human-scored drafts. The Editor counts as calibrated when its scores are on average within 0.75 of yours and it agrees with you on pass/fail (4 or more) for at least 80% of them.
+- **Deploy**, then a pilot with 2 to 3 agencies.
 
 ## Run locally (Windows, no Docker)
 
+Prerequisites: Python 3.11+, Node 22 with pnpm, [Ollama](https://ollama.com), and a [Tavily](https://tavily.com) key for web search.
+
 ```powershell
 python -m venv .venv
-$env:DISABLE_SQLALCHEMY_CEXT = "1"   # see note below
+$env:DISABLE_SQLALCHEMY_CEXT = "1"   # see the Windows note below
 .venv\Scripts\python -m pip install --no-binary sqlalchemy -r api\requirements.txt
 .venv\Scripts\python -m api.devdb start
 ```
 
-Models run locally through [Ollama](https://ollama.com) by default (`qwen3:8b`, fully on an 8 GB GPU at a 16k context). The API also needs a Tavily key for web search:
+`api.devdb start` runs Postgres 16 + pgvector on `127.0.0.1:5433`, with data in `.pgdata/`, using the binaries bundled with `pgserver`. It is a separate process, so it keeps running across API restarts. Stop it with `python -m api.devdb stop`. Set `DATABASE_URL` to use any other Postgres.
+
+Start the models and the API (`qwen3:8b` fits fully on an 8 GB GPU at a 16k context):
 
 ```powershell
 ollama pull qwen3:8b
+ollama pull nomic-embed-text
 $env:TAVILY_API_KEY = "<your Tavily key>"
 .venv\Scripts\python -m uvicorn api.main:app --port 8000
 ```
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `LLM_PROVIDER` | `ollama` | `anthropic` switches to Claude Opus 5.5 / Haiku 5.5 (needs `ANTHROPIC_API_KEY`) |
-| `OLLAMA_MODEL` | `qwen3:8b` | any Ollama model that honours JSON-schema `format` |
-| `OLLAMA_NUM_CTX` | `16384` | context window; calls that overflow it fail instead of being silently truncated |
-| `OLLAMA_MAX_OUTPUT` | `4096` | output-token cap per call, so a repetition loop fails in about 2 minutes instead of filling the context |
-| `OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama server |
-| `TOKEN_KEY` | key in `.token_key`, created on first use | Fernet key that encrypts channel webhook URLs and tokens. Set it in any shared or deployed environment; losing it makes stored channels unreadable |
-| `PUBLISH_POLL_SECONDS` | `30` | how often the API publishes due posts; `0` turns the poller off |
-| `RUN_TOKEN_CAP` / `RUN_COST_CAP_USD` | `300000` / `10` | one run stops (status failed, reason shown) once it has used this much; a 16-post run used about 31k tokens |
-| `WORKSPACE_MONTHLY_TOKEN_CAP` / `WORKSPACE_MONTHLY_COST_CAP_USD` | `3000000` / `100` | per client per calendar month; new runs, re-runs and rewrites are refused once reached |
-
-`api.devdb start` runs Postgres 16 + pgvector on `127.0.0.1:5433`, with data in `.pgdata/`, using the binaries bundled with `pgserver`. It is a separate process, so it keeps running across API restarts. Stop it with `python -m api.devdb stop`. Set `DATABASE_URL` to use any other Postgres.
-
-Issue an API key for your agency (only its hash is stored, so copy it now; running it again replaces the key):
+Issue an API key for your agency. Only its hash is stored, so copy it now. Running it again replaces the key:
 
 ```powershell
 .venv\Scripts\python -m api.keys "Demo Agency"
@@ -47,11 +118,37 @@ Put it in `web/.env.local` (git-ignored) as `CF_API_KEY=<key>`. The web server a
 cd web; pnpm install; pnpm dev
 ```
 
-Open http://localhost:3000: add a client under **Clients**, confirm its brand kit, then start a run under **Runs**.
+Open http://localhost:3000, add a client under **Clients**, confirm its brand kit, then start a run under **Runs**.
 
-With Docker: `docker compose up` (Postgres, API and web together; the API reaches Ollama on the host).
+With Docker: `docker compose up` starts Postgres, the API and the web app together (the API reaches Ollama on the host). Set `TOKEN_KEY` first.
 
-## Tests and gates
+### Configuration
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `LLM_PROVIDER` | `ollama` | `anthropic` switches to Claude Opus 5.5 / Haiku 5.5 (needs `ANTHROPIC_API_KEY`) |
+| `OLLAMA_MODEL` | `qwen3:8b` | any Ollama model that honours JSON-schema `format` |
+| `OLLAMA_NUM_CTX` | `16384` | context window. Calls that overflow it fail instead of being silently truncated |
+| `OLLAMA_MAX_OUTPUT` | `4096` | output-token cap per call, so a repetition loop fails in about 2 minutes instead of filling the context |
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama server |
+| `TAVILY_API_KEY` | none | web search for the Research agent |
+| `DATABASE_URL` | local dev Postgres | any Postgres with pgvector |
+| `TOKEN_KEY` | key in `.token_key`, created on first use | Fernet key that encrypts channel webhook URLs and tokens. Set it in any shared or deployed environment. Losing it makes stored channels unreadable |
+| `PUBLISH_POLL_SECONDS` | `30` | how often the API publishes due posts. `0` turns the poller off |
+| `PRODUCE_CONCURRENCY` | `1` | posts drafted at once. On one GPU, more just queue inside Ollama |
+| `RUN_TOKEN_CAP` / `RUN_COST_CAP_USD` | `300000` / `10` | one run stops (status failed, reason shown) once it has used this much |
+| `WORKSPACE_MONTHLY_TOKEN_CAP` / `WORKSPACE_MONTHLY_COST_CAP_USD` | `3000000` / `100` | per client per calendar month |
+| `ALLOW_PRIVATE_URLS` | off | `1` allows private and local webhook URLs (local testing only) |
+
+### Channels
+
+Channels are webhooks. Point one at Zapier or Make (to LinkedIn, Mailchimp, WordPress and so on) or at your own endpoint. It receives `{channel, title, body, date, item_id, version}` with the token as a Bearer header.
+
+### Windows note
+
+Windows Smart App Control blocks SQLAlchemy's unsigned compiled extensions and the venv's `pip.exe`. Hence `python -m pip` and the pure-Python SQLAlchemy build above. Tavily is called over plain HTTP because `tavily-python` needs a native tokenizer.
+
+## Tests and evals
 
 Offline tests (fakes for Tavily and the LLM, own `cf_test` database):
 
@@ -59,57 +156,45 @@ Offline tests (fakes for Tavily and the LLM, own `cf_test` database):
 .venv\Scripts\python -m pytest api -q
 ```
 
-Phase 1 gate: the Research agent cites at least 95% of its claims across the 5 seed briefs in `api/evals/briefs.json`. This calls Tavily (about 20 searches) and the configured model for real:
+Writing eval (about 20 minutes, appends a line to `api/evals/history.jsonl` and prints the last 10 runs):
 
 ```powershell
-.venv\Scripts\python -m api.evals.research_gate
-```
-
-Writing eval (Phase 2 gate, Phase 4 golden set): Strategist, Writer and Editor on fixed, synthetic research for 20 briefs (`api/evals/writing_fixtures.json`, about 42 posts), one post per channel. It passes when first drafts average at least 4/5 on the Editor rubric and at least 80% of first drafts pass the code checks (banned words, figures not in the facts, length). Each run appends a line to `api/evals/history.jsonl`, so prompt versions can be compared, and prints the last 10:
-
-```powershell
-.venv\Scripts\python -m api.evals             # about 20 minutes
+.venv\Scripts\python -m api.evals
 .venv\Scripts\python -m api.evals --limit 5   # quick check
 ```
 
-The rubric is scored by the same model that writes, so it is only a hint until it is calibrated against people. Each run also saves the drafts (`api/evals/out/writing-gate-*.md`) and a `-human.csv` beside them. Read the drafts, put your own 1-5 score in `human_score`, then:
+Each run also saves the drafts (`api/evals/out/writing-gate-*.md`) and a `-human.csv` beside them. Read the drafts, put your own 1 to 5 score in `human_score`, then:
 
 ```powershell
 .venv\Scripts\python -m api.evals.calibrate
 ```
 
-It counts the Editor as calibrated once at least 50 drafts are scored, its scores are on average within 0.75 of yours, and it agrees with you on pass/fail (4 or more) for at least 80% of them.
+Research gate (calls Tavily and the model for real):
 
-Even at temperature 0 the local model varies by a post or two between runs, so judge a prompt change on the average of about three runs. Last result (writer-v5, three runs): 92%, 83% and 92% of first drafts passed the code checks, and 100% passed after rewrites.
-
-`PRODUCE_CONCURRENCY` (default 1) sets how many posts are drafted at once. On one GPU, more just queue inside Ollama.
-
-Phase 3 gate (full brief to scheduled calendar in under 2 h agent time and under 30 min human time), checked in the browser on 2026-11-30 with fixed research sources instead of Tavily: 16 posts planned, 4 dropped at checkpoint 2, 12 written (all passed on the first round), and in the queue 1 edited, 1 rewritten on request, 1 rejected, 11 approved. 3 were published to a local webhook straight away and 8 scheduled. Agent time was 3.7 min and the reviewing took about 3.5 min, though a person reading 12 posts properly would take longer.
-
-Channels are webhooks: point one at Zapier or Make (to LinkedIn, Mailchimp, WordPress...) or at your own endpoint. It receives `{channel, title, body, date, item_id, version}` with the token as a Bearer header.
-
-**Windows Smart App Control** blocks SQLAlchemy's unsigned compiled extensions and the venv's `pip.exe`. Hence `python -m pip` and the pure-Python SQLAlchemy build above. Tavily is called over plain HTTP because `tavily-python` needs a native tokenizer.
+```powershell
+.venv\Scripts\python -m api.evals.research_gate
+```
 
 ## Layout
 
 ```
-api/main.py             FastAPI routes: workspaces, brand kit, channels, runs, checkpoints, approval queue; publish poller
-api/graph.py            LangGraph flow: research -> checkpoint 1 -> strategist -> checkpoint 2 -> produce per post
-api/llm.py              LLM calls: Ollama (default) or Claude, structured output, cost
-api/agents/brand.py     brand-kit extraction
-api/agents/research.py  Research agent (Tavily search + LLM)
-api/agents/web.py       Tavily search and page fetch
+api/main.py              FastAPI routes: workspaces, brand kit, channels, runs, checkpoints, approval queue; publish poller
+api/graph.py             LangGraph flow: research -> checkpoint 1 -> strategist -> checkpoint 2 -> produce per post
+api/llm.py               LLM calls: Ollama (default) or Claude, structured output, cost
+api/agents/brand.py      brand-kit extraction
+api/agents/research.py   Research agent (Tavily search + LLM)
+api/agents/web.py        Tavily search and page fetch
 api/agents/strategist.py calendar slots (code) filled with topics (LLM)
-api/agents/writer.py    drafts one post per channel rules
-api/agents/editor.py    rubric scores (LLM) + banned-word, figure and length checks (code)
+api/agents/writer.py     drafts one post per channel rules
+api/agents/editor.py     rubric scores (LLM) + banned-word, figure and length checks (code)
 api/agents/production.py write -> review -> rewrite loop for one post
-api/evals/              golden set, writing eval (python -m api.evals), research gate, judge calibration
-api/publisher.py        sends scheduled, due posts to channel webhooks; the only code that decrypts credentials
-api/keys.py             agency API keys (hashed); the key decides the tenant
-api/metrics.py          pilot metrics per client (python -m api.metrics, GET /api/metrics)
-api/db.py               SQLAlchemy models (every table has tenant_id)
-api/devdb.py            start/stop the local dev Postgres
-web/app/                Next.js: runs console and approval queue, clients page (proxies /api to FastAPI)
-web/middleware.ts       adds the agency key to /api calls server-side
-web/app/metrics/        pilot metrics page
+api/evals/               golden set, writing eval, research gate, judge calibration
+api/publisher.py         sends scheduled, due posts to channel webhooks; the only code that decrypts credentials
+api/keys.py              agency API keys (hashed); the key decides the tenant
+api/metrics.py           pilot metrics per client and the dashboard data
+api/db.py                SQLAlchemy models (every table has tenant_id)
+api/devdb.py             start/stop the local dev Postgres
+web/app/                 Next.js (Tailwind, Geist, Framer Motion): Runs, Dashboard, Clients, Metrics; proxies /api to FastAPI
+web/middleware.ts        adds the agency key to /api calls server-side
+PLAN.md                  build plan, phases and gates, pilot runbook
 ```
