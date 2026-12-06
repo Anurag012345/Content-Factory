@@ -33,31 +33,42 @@ Runs live in LangGraph with a Postgres checkpointer, so a run paused at a checkp
 
 ## Architecture
 
-```
- Browser
-    │  http://localhost:3000
-    ▼
- Next.js web app (web/)                    pages: Runs, Dashboard, Clients, Metrics
-    │  /api/* proxied; middleware.ts adds "Authorization: Bearer <agency key>" on the server
-    ▼
- FastAPI (api/main.py) ── auth middleware: key ► tenant, fails closed ── every route checks tenant_id
-    │                  │
-    │ start / resume   │ background thread: publish poller (every 30 s)
-    ▼                  ▼
- LangGraph run (api/graph.py)          Publisher (api/publisher.py) ──► client webhooks ──► Zapier / Make / own endpoint
-    research ─► checkpoint 1 (interrupt)
-    ─► strategist ─► checkpoint 2 (interrupt)
-    ─► prepare ─► produce_item × N  (Writer ⇄ Editor loop, fan-out with Send)
-    │                  ▲
-    │ LLM + embeddings │ web search / page fetch (Tavily, SSRF-checked)
-    ▼
- api/llm.py ─► Ollama qwen3:8b + nomic-embed-text (default)  or  Claude Opus 5.5 / Haiku 5.5
+**System**
 
- Postgres 16 + pgvector (one database)
-    app tables: agencies, workspaces, brand_kits, brand_samples (embeddings), channel_connections,
-                campaigns, runs, steps, content_items, approvals
-    LangGraph checkpoint tables: the paused state of every run
+```mermaid
+flowchart LR
+    U[Agency user in browser] --> W["Next.js web app<br/>Runs, Dashboard, Clients, Metrics"]
+    W -->|"/api proxy, adds agency key server-side"| A["FastAPI API<br/>key resolves tenant on every request"]
+    A -->|start / resume run| G["LangGraph run<br/>see run graph below"]
+    A --> P[("PostgreSQL + pgvector<br/>app tables + run checkpoints")]
+    G --> P
+    G --> M["Model provider<br/>Ollama qwen3:8b + nomic-embed-text, or Claude"]
+    G --> T["Tavily search and page fetch<br/>SSRF-checked"]
+    A -.->|poller, every 30 s| B[Publisher]
+    B --> P
+    B -->|"POST with Bearer token"| H["Client webhook<br/>Zapier, Make or own endpoint"]
 ```
+
+**Run graph (LangGraph)**
+
+```mermaid
+flowchart LR
+    S([Brief]) --> R[Research agent]
+    R --> C1{{"Checkpoint 1<br/>review claims"}}
+    C1 -->|approved| ST[Strategist]
+    C1 -.->|rejected with note| R
+    ST --> C2{{"Checkpoint 2<br/>review calendar"}}
+    C2 -.->|rejected with note| ST
+    C2 -->|approved| PR[Prepare<br/>embed, pick brand samples]
+    PR -->|"Send, one per post"| W[Writer]
+    W --> E[Editor<br/>rubric + code checks]
+    E -->|"fails, up to 2 rewrites"| W
+    E -->|passes| Q[(Approval queue)]
+    Q --> HU{{"Human<br/>edit, approve, reject, rewrite"}}
+    HU -->|approved| PB[Publisher]
+```
+
+The two checkpoint nodes call `interrupt()`. LangGraph saves the run to Postgres and waits, and the API resumes it when a person submits a review.
 
 - **Web app:** a Next.js front end with no database of its own. It proxies `/api` to FastAPI and holds the agency key server-side, so the key never reaches the browser.
 - **API:** FastAPI owns all state changes. It resolves the tenant from the API key on every request, starts and resumes runs, serves the approval queue, and runs the publish poller as a background thread.
